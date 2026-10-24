@@ -1,0 +1,191 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand: 0 34 194; /* #0022C2 */
+  --brand-dark: 0 22 130;
+  --blush: 201 211 255; /* #C9D3FF */
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer base {
+  body {
+    @apply bg-cream font-sans text-[15px] leading-6 text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--brand));
+    outline-offset: 2px;
+  }
+  /* Money, table numbers, PINs and timers line up in columns */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* ---- Type (Geist only; the serif lives inside Logo/Wordmark) ---- */
+  .t-display {
+    @apply text-[32px] font-semibold leading-9 tracking-[-0.02em];
+  }
+  .t-h1 {
+    @apply text-2xl font-semibold leading-8 tracking-tight;
+  }
+  .t-h2 {
+    @apply text-lg font-semibold leading-7;
+  }
+  .t-small {
+    @apply text-[13px] leading-[18px];
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink/50;
+  }
+
+  /* ---- Buttons: rounded-xl; hover/active darken via brightness so per-restaurant theme colours still work ---- */
+  .btn {
+    @apply inline-flex h-12 items-center justify-center gap-2 rounded-xl px-5 text-[15px] font-medium transition active:scale-[.98] disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-brand text-white hover:brightness-95 active:brightness-90;
+  }
+  .btn-accent {
+    @apply btn bg-blush text-ink hover:brightness-95 active:brightness-90;
+  }
+  .btn-ghost {
+    @apply btn border border-black/10 bg-white text-ink hover:bg-black/[0.03] active:bg-black/[0.06];
+  }
+  /* 36px look, 44px tap area (the invisible ::after extends the hit box) */
+  .btn-sm {
+    @apply relative h-9 rounded-lg px-3 text-sm after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-[''];
+  }
+
+  /* ---- Surfaces and forms ---- */
+  .card {
+    @apply rounded-2xl border border-black/[0.06] bg-white;
+  }
+  .input {
+    @apply h-12 w-full rounded-xl border border-black/10 bg-white px-3.5 text-[15px] outline-none transition-colors focus:border-brand focus:ring-2 focus:ring-brand/20;
+  }
+  textarea.input {
+    @apply h-auto min-h-[96px] py-3;
+  }
+
+  /* ---- Status badges: small pill with a dot ---- */
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full bg-ink/5 px-2.5 py-1 text-xs font-medium text-ink;
+  }
+  .badge::before {
+    content: "";
+    @apply h-1.5 w-1.5 shrink-0 rounded-full bg-current;
+  }
+  .badge-soft {
+    @apply bg-blush/40;
+  }
+  .badge-brand {
+    @apply bg-brand text-white;
+  }
+  /* Loading placeholder: a soft sweep of light over a grey block */
+  .skeleton {
+    @apply animate-shimmer rounded-xl bg-[length:200%_100%];
+    background-image: linear-gradient(90deg, rgb(0 0 0 / 0.05) 30%, rgb(0 0 0 / 0.1) 50%, rgb(0 0 0 / 0.05) 70%);
+  }
+  /* A tag without a dot ("Sold out", "New") */
+  .tag {
+    @apply inline-flex items-center rounded-full bg-ink/5 px-2 py-0.5 text-xs font-medium text-ink/70;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+}
+
+/* Chart colours (admin analytics). Single-series charts use the restaurant's brand colour; the category chart uses a separate
+   set checked for colour-blind separation (order matters: magenta, violet, orange, blue, aqua), plus a neutral grey for "Other". */
+.viz-root {
+  --viz-grid: rgb(0 0 0 / 0.08);
+  --viz-1: rgb(var(--brand));
+  --viz-cat-1: #e87ba4;
+  --viz-cat-2: #4a3aa7;
+  --viz-cat-3: #eb6834;
+  --viz-cat-4: #2a78d6;
+  --viz-cat-5: #1baf7a;
+  --viz-other: #8b8780;
+}
+
+
+/* ---- The guest view ("warm café"): paper, aubergine ink, a serif for names and headings, hairlines instead of boxes.
+   Scoped to .guest (order/[qrToken]/page.tsx) so the staff screens keep their own look. ---- */
+.guest {
+  --paper: #fbf7f1;
+  --mist: #f2e9db;
+  --rule: rgb(42 28 20 / 0.1);
+  min-height: 100dvh;
+  background: var(--paper);
+  color: #2a1c14;
+}
+.guest .font-serif, .guest .t-display, .guest .t-h1, .guest .t-h2 { font-variant-numeric: lining-nums; }
+.guest ::selection { background: rgb(var(--brand) / 0.18); }
+.guest .t-display { font-family: var(--font-serif), Georgia, serif; font-size: 42px; font-weight: 500; line-height: 1.02; letter-spacing: -0.015em; }
+.guest .t-h1 { font-family: var(--font-serif), Georgia, serif; font-size: 34px; font-weight: 500; line-height: 1.08; letter-spacing: -0.01em; }
+.guest .t-h2 { font-family: var(--font-serif), Georgia, serif; font-size: 28px; font-weight: 500; line-height: 1.1; letter-spacing: -0.005em; }
+.guest .label { text-transform: none; letter-spacing: 0.01em; font-size: 13px; font-weight: 400; color: rgb(42 28 20 / 0.55); }
+.guest .btn { height: 54px; border-radius: 9999px; font-weight: 500; letter-spacing: 0.03em; }
+.guest .btn-sm { height: 36px; border-radius: 9999px; letter-spacing: 0.02em; }
+.guest .btn-primary { box-shadow: 0 14px 28px -14px rgb(var(--brand) / 0.75), inset 0 1px 0 rgb(255 255 255 / 0.14); }
+.guest .btn-ghost { background: transparent; border-color: rgb(var(--brand) / 0.28); color: rgb(var(--brand)); }
+.guest .btn-ghost:hover { background: rgb(var(--brand) / 0.05); }
+.guest .card { border-radius: 26px; border: 1px solid var(--rule); background: #fff; box-shadow: 0 22px 44px -34px rgb(42 28 20 / 0.45); }
+.guest .input { height: 52px; border-radius: 18px; border-color: var(--rule); background: #fff; }
+.guest textarea.input { border-radius: 20px; }
+.guest .badge { background: var(--mist); color: rgb(var(--brand)); letter-spacing: 0.01em; }
+.guest .tag { background: var(--mist); color: rgb(42 28 20 / 0.6); }
+.guest [role="dialog"] { background: var(--paper); border-top-left-radius: 32px; border-top-right-radius: 32px; }
+.guest .skeleton { border-radius: 18px; }
+.guest .sheet-scrim { backdrop-filter: blur(6px); }
+/* A thin rule that fades out to the right, used under section headings */
+.guest .rule-fade { height: 1px; background: linear-gradient(to right, var(--rule), transparent); }
+
+/* Intro film (order/[qrToken]/Intro.tsx): words rise in one after another, a hairline draws itself */
+@keyframes intro-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes intro-drift {
+  from { transform: scale(1.04) translate3d(0, 0, 0); }
+  to { transform: scale(1.2) translate3d(-1.5%, 2.5%, 0); }
+}
+@keyframes intro-glow {
+  0%, 100% { opacity: .35; transform: translate(-50%, -50%) scale(.92); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  70% { opacity: .6; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes intro-sweep {
+  0%, 20% { transform: translateX(-120%); opacity: 0; }
+  40% { opacity: 1; }
+  80%, 100% { transform: translateX(380%); opacity: 0; }
+}
+@keyframes intro-line {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* Respect reduced-motion preferences: everything jumps to its end state, and nothing repeats (a 0.01ms loop would strobe) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}

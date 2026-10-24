@@ -1,0 +1,244 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["relationJoins"] // lets a query fetch related rows in one database round trip
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum TableStatus {
+  AVAILABLE
+  CLAIMED
+}
+
+enum StaffRole {
+  WAITER
+  KITCHEN
+  ADMIN
+}
+
+enum OptionType {
+  SINGLE_SELECT
+}
+
+enum OrderStatus {
+  PLACED
+  PREPARING
+  READY
+  SERVED
+  AWAITING_PAYMENT
+  PAID
+  // Voided by a waiter/admin (mistake, walk-out). Never counts as a sale.
+  CANCELLED
+}
+
+model Restaurant {
+  id           String         @id @default(cuid())
+  name         String
+  themePrimary String         @default("#4B2E83")
+  themeAccent  String         @default("#F4B6C8")
+  logoUrl      String?
+  // Full-bleed picture behind the customer's welcome screen (the restaurant's own look); optional.
+  wallpaperUrl String?
+  // Guest Wi-Fi, printed as a QR code on the table stand next to the menu QR; optional.
+  wifiName     String?
+  wifiPassword String?
+  // How guests pay (manual M-Pesa only): a Paybill with an account number, or an older-style till number.
+  paybillNumber  String?
+  paybillAccount String?
+  // The name registered on the Paybill, shown to guests so they can check who they are paying.
+  paybillAccountName String?
+  tillNumber   String?
+  branches     Branch[]
+  categories   MenuCategory[]
+  createdAt    DateTime       @default(now())
+}
+
+model Branch {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  tables       Table[]
+  staff        Staff[]
+  createdAt    DateTime   @default(now())
+}
+
+model Table {
+  id          String       @id @default(cuid())
+  branchId    String
+  branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  number      Int
+  qrToken     String       @unique
+  status      TableStatus  @default(AVAILABLE)
+  claimedById String?
+  claimedBy   Staff?       @relation(fields: [claimedById], references: [id], onDelete: SetNull)
+  claimedAt   DateTime?
+  // Random id for the current seating; set when a waiter claims the table, null once cleared.
+  // Customer phones prove they belong to it through a SeatDevice.
+  seatingId   String?
+  orders      Order[]
+  calls       WaiterCall[]
+  devices     SeatDevice[]
+
+  @@unique([branchId, number])
+}
+
+model Staff {
+  id        String    @id @default(cuid())
+  branchId  String
+  branch    Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  name      String
+  // Stored as a keyed hash (HMAC) of the PIN — see src/lib/auth.ts
+  pin       String
+  role      StaffRole
+  tables    Table[]
+  createdAt DateTime  @default(now())
+
+  @@unique([branchId, pin])
+}
+
+model MenuCategory {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name         String
+  sortOrder    Int        @default(0)
+  items        MenuItem[]
+}
+
+model MenuItem {
+  id          String       @id @default(cuid())
+  categoryId  String
+  category    MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name        String
+  price       Int // whole KES
+  description String?
+  imageUrl    String?
+  available   Boolean      @default(true)
+  sortOrder   Int          @default(0)
+  options     ItemOption[]
+  orderItems  OrderItem[]
+  images      MenuImage[]
+}
+
+// A generated menu photo, kept in the database (the hosting has no writable disk). Served at /api/menu-image/<id>.
+model MenuImage {
+  id          String   @id @default(cuid())
+  menuItemId  String
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  contentType String
+  data        Bytes
+  createdAt   DateTime @default(now())
+
+  @@index([menuItemId])
+  @@index([createdAt])
+}
+
+model ItemOption {
+  id         String     @id @default(cuid())
+  menuItemId String
+  menuItem   MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name       String
+  type       OptionType @default(SINGLE_SELECT)
+  choices    String[]
+  sortOrder  Int        @default(0)
+}
+
+model Order {
+  id               String      @id @default(cuid())
+  tableId          String
+  table            Table       @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  seatingId        String?
+  // Client-generated id so a retried "Place order" returns the same order instead of an error.
+  requestId        String?
+  status           OrderStatus @default(PLACED)
+  total            Int
+  items            OrderItem[]
+  review           Review?
+  // Customer tapped "I've paid" — staff still verify manually.
+  paymentClaimedAt DateTime?
+  // The name on the customer's M-Pesa account, typed when they tap "I've paid", for the waiter to match against the till message.
+  mpesaName        String?
+  paidAt           DateTime?
+  // Set when the table is cleared; the order is no longer the table's live order.
+  closedAt         DateTime?
+  // Set when an order is voided (status CANCELLED): when, by whom, and why. Voided orders never count as sales.
+  voidedAt         DateTime?
+  voidedBy         String?
+  voidReason       String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@unique([seatingId, requestId])
+  @@index([tableId, closedAt])
+  @@index([seatingId])
+  @@index([status])
+  @@index([paidAt])
+  @@index([voidedAt])
+}
+
+model OrderItem {
+  id              String    @id @default(cuid())
+  orderId         String
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId      String?
+  menuItem        MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  // Snapshots so edits/removals on the menu don't rewrite order history.
+  name            String
+  unitPrice       Int
+  quantity        Int
+  selectedOptions Json      @default("{}")
+  notes           String?
+}
+
+model Review {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  stars         Int
+  note          String?
+  notePublished Boolean  @default(false)
+  createdAt     DateTime @default(now())
+}
+
+// "Call a waiter" alert raised from a customer's table.
+model WaiterCall {
+  id             String    @id @default(cuid())
+  tableId        String
+  table          Table     @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  createdAt      DateTime  @default(now())
+  acknowledgedAt DateTime?
+
+  @@index([tableId, acknowledgedAt])
+}
+
+// A customer phone at a table. The secret lives in an httpOnly cookie; only its hash is stored.
+// Approved devices may order, pay and review for their seating. Others wait for a waiter to approve.
+model SeatDevice {
+  id        String   @id @default(cuid())
+  tableId   String
+  table     Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  seatingId String
+  tokenHash String   @unique
+  approved  Boolean  @default(false)
+  // Set while this phone sits on the "waiting for a waiter" screen with the table free. A returning guest's phone that
+  // was waiting when the waiter re-seated the table is approved automatically (see joinSeating).
+  waitingSince DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([tableId, seatingId])
+}
+
+// Failed staff PIN attempts, used to throttle brute-forcing (see login in src/app/staff/actions.ts).
+model LoginFailure {
+  id        String   @id @default(cuid())
+  ip        String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([ip, createdAt])
+}
