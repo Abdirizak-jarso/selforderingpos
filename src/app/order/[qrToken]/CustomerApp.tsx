@@ -51,7 +51,7 @@ export function CustomerApp({
   initialState: PublicState;
 }) {
   const router = useRouter();
-  const storageKey = `riversidedr:table:${qrToken}`;
+  const storageKey = `riversidecoffee:table:${qrToken}`;
   const [stored, setStored] = useState<Stored>(EMPTY);
   const [hydrated, setHydrated] = useState(false);
   // Once the table has orders, the guest sees them by default; "Order more" opens the menu again and "My order" comes back.
@@ -62,7 +62,7 @@ export function CustomerApp({
   useEffect(() => {
     setStored(load(storageKey));
     try {
-      setIntroDone(sessionStorage.getItem(`riversidedr:intro:${qrToken}`) === "1");
+      setIntroDone(sessionStorage.getItem(`riversidecoffee:intro:${qrToken}`) === "1");
     } catch {
       setIntroDone(false);
     }
@@ -126,7 +126,7 @@ export function CustomerApp({
   useEffect(() => {
     if (!hasOrder) return;
     try {
-      sessionStorage.removeItem(`riversidedr:intro:${qrToken}`);
+      sessionStorage.removeItem(`riversidecoffee:intro:${qrToken}`);
     } catch {}
     setIntroDone(false);
   }, [hasOrder, qrToken]);
@@ -202,7 +202,7 @@ export function CustomerApp({
           tableNumber={state.table.number}
           onStart={() => {
             try {
-              sessionStorage.setItem(`riversidedr:intro:${qrToken}`, "1");
+              sessionStorage.setItem(`riversidecoffee:intro:${qrToken}`, "1");
             } catch {}
             setIntroDone(true);
           }}

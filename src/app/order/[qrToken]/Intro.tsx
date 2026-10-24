@@ -40,7 +40,7 @@ export function Intro({
       {/* The shop front, brought to life: a slow push-in on the photo, lantern and lamp glows that breathe, and a sweep of light across the sign. */}
       <div aria-hidden className="absolute inset-x-0 top-0 h-[66%] overflow-hidden [mask-image:linear-gradient(to_bottom,#000_82%,transparent)]">
         <img
-          src="/media/riversidedr-intro.jpg"
+          src="/media/riversidecoffee-intro.jpg"
           alt=""
           className="h-full w-full object-cover object-[50%_30%] brightness-[1.08] contrast-[1.05]"
           style={{ animation: "intro-drift 22s ease-in-out infinite alternate" }}

@@ -51,7 +51,7 @@ export function WaiterBoard() {
   const { data, error, refresh } = usePoll<{ tables: WaiterTable[] }>("/api/staff/waiter", 3000);
   const [toast, setToast] = useState<string | null>(null);
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // orders that just arrived: their table card glows for a few seconds
-  const sound = useSoundToggle("riversidedr:waiter:sound");
+  const sound = useSoundToggle("riversidecoffee:waiter:sound");
   useWakeLock(true);
 
   // Alert when a new order arrives, an order becomes READY, or a customer taps "I've paid"; only a new order also plays the chime.

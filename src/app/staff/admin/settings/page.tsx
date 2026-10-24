@@ -53,7 +53,7 @@ export default async function SettingsPage() {
         </div>
         <label className="block">
           <span className="label">Logo URL</span>
-          <input name="logoUrl" className="input" defaultValue={r.logoUrl ?? ""} placeholder="/riversidedr-logo.svg" />
+          <input name="logoUrl" className="input" defaultValue={r.logoUrl ?? ""} placeholder="/riversidecoffee-logo.svg" />
           <span className="mt-1 block text-xs text-ink/50">Put the real logo file in /public and reference it as /filename.png.</span>
         </label>
         <label className="block">

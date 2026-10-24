@@ -59,13 +59,13 @@ export function InstallHelp() {
   return (
     <section className="card p-5" aria-labelledby="install-title">
       <h2 id="install-title" className="t-h2">
-        Install Riverside Dr as an app
+        Install Riverside Coffee as an app
       </h2>
       <p className="mt-1 text-sm text-ink/60">
         Give the waiter board and admin their own icon on the home screen. It opens full-screen, like an app, and always shows live data.
       </p>
       {installed ? (
-        <p className="badge badge-soft mt-4">Riverside Dr is installed on this device</p>
+        <p className="badge badge-soft mt-4">Riverside Coffee is installed on this device</p>
       ) : canInstall ? (
         <button className="btn-primary mt-4 gap-2" onClick={install}>
           <Icon as={Download} size={18} />

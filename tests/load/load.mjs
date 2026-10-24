@@ -9,7 +9,7 @@ const world = JSON.parse(readFileSync(worldFile, "utf8"));
 const secret = readFileSync(".env.test", "utf8").match(/AUTH_SECRET="?([^"\n]+)/)[1];
 const cookie = (id) => {
   const p = `${id}.${Date.now() + 3600_000}`;
-  return `riversidedr_staff=${p}.${createHmac("sha256", secret).update(`session:${p}`).digest("base64url")}`;
+  return `riversidecoffee_staff=${p}.${createHmac("sha256", secret).update(`session:${p}`).digest("base64url")}`;
 };
 const stats = {};
 const rec = (name, ms, ok) => {
@@ -49,7 +49,7 @@ jobs.push(loop("admin sales page", "/staff/admin", 20000, { cookie: cookie(world
 let maxConn = 0;
 const sampler = setInterval(() => {
   try {
-    const n = Number(execSync(`psql -d riverside_dr_test -tAc "select count(*) from pg_stat_activity where datname='riverside_dr_test' and state is not null"`).toString());
+    const n = Number(execSync(`psql -d riverside_coffee_test -tAc "select count(*) from pg_stat_activity where datname='riverside_coffee_test' and state is not null"`).toString());
     maxConn = Math.max(maxConn, n);
   } catch {}
 }, 1000);

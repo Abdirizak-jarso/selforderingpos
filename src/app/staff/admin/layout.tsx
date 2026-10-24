@@ -3,7 +3,7 @@ import { StaffHeader } from "@/components/StaffHeader";
 import { AdminSidebar, AdminTabs } from "./ui";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Riverside Dr · Admin" };
+export const metadata = { title: "Riverside Coffee · Admin" };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaffPage("ADMIN", "/staff/admin");

@@ -102,7 +102,7 @@ describe("E. staff server actions require the right role", () => {
     expect((await db.table.findUniqueOrThrow({ where: { id: t } })).status).toBe("AVAILABLE");
     expect(await db.staff.count()).toBe(4);
     expect((await db.menuItem.findUnique({ where: { id: w.menu.espresso.id } }))?.available).toBe(true);
-    expect((await db.restaurant.findFirstOrThrow()).name).toBe("Riverside Dr");
+    expect((await db.restaurant.findFirstOrThrow()).name).toBe("Riverside Coffee");
   });
 
   it("waiter and kitchen cannot use admin actions", async () => {
@@ -296,32 +296,32 @@ describe("E. PIN login & sessions", () => {
 
   it("rejects tampered, expired and unsigned cookies", async () => {
     await signInAs(w.staff.admin.id);
-    const good = jar.get("riversidedr_staff")!;
+    const good = jar.get("riversidecoffee_staff")!;
     const [id, exp, fp, sig] = good.split(".");
     const signed = (payload: string, secret = process.env.AUTH_SECRET!) =>
       `${payload}.${createHmac("sha256", secret).update(`session:${payload}`).digest("base64url")}`;
     expect(await getStaff()).not.toBeNull(); // sanity: the untouched cookie works
 
-    jar.set("riversidedr_staff", `${id}.${exp}.${fp}.${sig.slice(0, -2)}xx`); // damaged signature
+    jar.set("riversidecoffee_staff", `${id}.${exp}.${fp}.${sig.slice(0, -2)}xx`); // damaged signature
     expect(await getStaff()).toBeNull();
 
-    jar.set("riversidedr_staff", `${w.staff.waiter.id}.${exp}.${fp}.${sig}`); // swap identity, keep signature
+    jar.set("riversidecoffee_staff", `${w.staff.waiter.id}.${exp}.${fp}.${sig}`); // swap identity, keep signature
     expect(await getStaff()).toBeNull();
 
-    jar.set("riversidedr_staff", `${id}.${Number(exp) + 86400000}.${fp}.${sig}`); // extend own expiry, keep signature
+    jar.set("riversidecoffee_staff", `${id}.${Number(exp) + 86400000}.${fp}.${sig}`); // extend own expiry, keep signature
     expect(await getStaff()).toBeNull();
 
-    jar.set("riversidedr_staff", signed(`${id}.${Date.now() + 3600_000}.${fp}`, "wrong-secret")); // signed with a guessed secret
+    jar.set("riversidecoffee_staff", signed(`${id}.${Date.now() + 3600_000}.${fp}`, "wrong-secret")); // signed with a guessed secret
     expect(await getStaff()).toBeNull();
 
-    jar.set("riversidedr_staff", signed(`${id}.${Date.now() - 1000}.${fp}`)); // correctly signed but expired
+    jar.set("riversidecoffee_staff", signed(`${id}.${Date.now() - 1000}.${fp}`)); // correctly signed but expired
     expect(await getStaff()).toBeNull();
 
-    jar.set("riversidedr_staff", signed(`${id}.${Date.now() + 3600_000}.wrongfinger`)); // validly signed, wrong PIN fingerprint
+    jar.set("riversidecoffee_staff", signed(`${id}.${Date.now() + 3600_000}.wrongfinger`)); // validly signed, wrong PIN fingerprint
     expect(await getStaff()).toBeNull();
 
     for (const junk of ["", "a.b", "a.b.c.d", "....", "\u0000"]) {
-      jar.set("riversidedr_staff", junk);
+      jar.set("riversidecoffee_staff", junk);
       expect(await getStaff()).toBeNull();
     }
   });
@@ -338,11 +338,11 @@ describe("E. PIN login & sessions", () => {
 
   it("a live session also dies when admin resets that person's PIN (e.g. an employee who left)", async () => {
     await signInAs(w.staff.waiter.id);
-    const cookie = jar.get("riversidedr_staff")!;
+    const cookie = jar.get("riversidecoffee_staff")!;
     expect(await getStaff()).not.toBeNull();
     await signInAs(w.staff.admin.id);
     expect((await admin.resetStaffPin(null, fd({ id: w.staff.waiter.id, pin: "7777" }))).ok).toBe(true);
-    jar.set("riversidedr_staff", cookie); // the old phone still holds the old cookie
+    jar.set("riversidecoffee_staff", cookie); // the old phone still holds the old cookie
     expect(await getStaff(), "session survived a PIN reset").toBeNull();
     expect((await claimTable(w.tables[0].id)).ok).toBe(false);
   });
@@ -395,7 +395,7 @@ describe("E. admin input validation", () => {
       expect((await admin.createTable(null, fd({ number: n }))).ok, `table ${n}`).toBe(false);
     }
     expect((await admin.createTable(null, fd({ number: "3" }))).ok).toBe(false); // duplicate number
-    const settings = { name: "Riverside Dr", themePrimary: "#4B2E83", themeAccent: "#F4B6C8" };
+    const settings = { name: "Riverside Coffee", themePrimary: "#4B2E83", themeAccent: "#F4B6C8" };
     expect((await admin.updateRestaurant(null, fd({ ...settings, themePrimary: "red" }))).ok).toBe(false);
     expect((await admin.updateRestaurant(null, fd({ ...settings, themePrimary: "#fff; background:url(x)" }))).ok).toBe(false);
     expect((await admin.updateRestaurant(null, fd({ ...settings, logoUrl: "javascript:alert(1)" }))).ok).toBe(false);
@@ -442,7 +442,7 @@ describe("E. cookies work over plain HTTP on the shop Wi-Fi (README LAN mode) an
     asProduction();
     setHeader("x-forwarded-for", "10.9.9.9");
     await login(PINS.WAITER).catch(() => {});
-    expect(cookieOptions.get("riversidedr_staff")?.secure, "staff cookie is Secure on http").toBeFalsy();
+    expect(cookieOptions.get("riversidecoffee_staff")?.secure, "staff cookie is Secure on http").toBeFalsy();
     await seat(w, 0, "waiter", { join: false });
     await joinTable(w.tables[0].qrToken);
     expect(cookieOptions.get(`zs_${w.tables[0].qrToken}`)?.secure, "customer cookie is Secure on http").toBeFalsy();
@@ -453,30 +453,30 @@ describe("E. cookies work over plain HTTP on the shop Wi-Fi (README LAN mode) an
     setHeader("x-forwarded-proto", "https");
     setHeader("x-forwarded-for", "10.9.9.8");
     await login(PINS.WAITER).catch(() => {});
-    expect(cookieOptions.get("riversidedr_staff")).toMatchObject({ secure: true, httpOnly: true });
+    expect(cookieOptions.get("riversidecoffee_staff")).toMatchObject({ secure: true, httpOnly: true });
     await seat(w, 0, "waiter", { join: false });
     await joinTable(w.tables[0].qrToken);
     expect(cookieOptions.get(`zs_${w.tables[0].qrToken}`)).toMatchObject({ secure: true, httpOnly: true });
 
     resetHeaders();
-    process.env.PUBLIC_BASE_URL = "https://riversidedr.example.com";
+    process.env.PUBLIC_BASE_URL = "https://riversidecoffee.example.com";
     await login(PINS.ADMIN).catch(() => {});
-    expect(cookieOptions.get("riversidedr_staff")?.secure).toBe(true);
+    expect(cookieOptions.get("riversidecoffee_staff")?.secure).toBe(true);
   });
 });
 
 describe("E. guest Wi-Fi and wallpaper settings", () => {
   const settings = (over: Record<string, string> = {}) =>
-    fd({ name: "Riverside Dr", tillNumber: "123456", themePrimary: "#4B2E83", themeAccent: "#F4B6C8", logoUrl: "/riversidedr-logo.svg", wallpaperUrl: "", wifiName: "", wifiPassword: "", ...over });
+    fd({ name: "Riverside Coffee", tillNumber: "123456", themePrimary: "#4B2E83", themeAccent: "#F4B6C8", logoUrl: "/riversidecoffee-logo.svg", wallpaperUrl: "", wifiName: "", wifiPassword: "", ...over });
 
   it("validates the Wi-Fi name and password, and only admin can change them", async () => {
     await signInAs(w.staff.admin.id);
     expect((await admin.updateRestaurant(null, settings({ wifiName: "x".repeat(33) })))?.ok).toBe(false);
-    expect((await admin.updateRestaurant(null, settings({ wifiName: "Riverside Dr Guest", wifiPassword: "short" })))?.ok).toBe(false);
+    expect((await admin.updateRestaurant(null, settings({ wifiName: "Riverside Coffee Guest", wifiPassword: "short" })))?.ok).toBe(false);
     expect((await admin.updateRestaurant(null, settings({ wallpaperUrl: "javascript:alert(1)" })))?.ok).toBe(false);
-    expect((await admin.updateRestaurant(null, settings({ wifiName: "Riverside Dr Guest", wifiPassword: "pass word 1" })))?.ok).toBe(true);
+    expect((await admin.updateRestaurant(null, settings({ wifiName: "Riverside Coffee Guest", wifiPassword: "pass word 1" })))?.ok).toBe(true);
     const r = await db.restaurant.findFirstOrThrow();
-    expect([r.wifiName, r.wifiPassword]).toEqual(["Riverside Dr Guest", "pass word 1"]);
+    expect([r.wifiName, r.wifiPassword]).toEqual(["Riverside Coffee Guest", "pass word 1"]);
     // a password without a network name is dropped, not stored
     await admin.updateRestaurant(null, settings({ wifiName: "", wifiPassword: "orphan-password" }));
     expect((await db.restaurant.findFirstOrThrow()).wifiPassword).toBeNull();
@@ -489,7 +489,7 @@ describe("E. guest Wi-Fi and wallpaper settings", () => {
 
   it("the Wi-Fi password never reaches a customer's phone (public API, menu data, page state)", async () => {
     await signInAs(w.staff.admin.id);
-    await admin.updateRestaurant(null, settings({ wifiName: "Riverside Dr Guest", wifiPassword: "TopSecret-Wifi-99", wallpaperUrl: "/wall.jpg" }));
+    await admin.updateRestaurant(null, settings({ wifiName: "Riverside Coffee Guest", wifiPassword: "TopSecret-Wifi-99", wallpaperUrl: "/wall.jpg" }));
     await signInAs(null);
     await seat(w);
     const { getTableWithMenu, getPublicState } = await import("@/lib/public");

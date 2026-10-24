@@ -9,7 +9,7 @@ import { paymentLines } from "@/lib/payment";
 import { ReceiptActions } from "../ReceiptActions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Riverside Dr · Receipt" };
+export const metadata = { title: "Riverside Coffee · Receipt" };
 
 export default async function ReceiptPage({ params, searchParams }: { params: { orderId: string }; searchParams: { print?: string } }) {
   const staff = await requireStaffPage("WAITER", `/staff/receipt/${params.orderId}`);

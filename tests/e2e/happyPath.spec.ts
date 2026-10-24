@@ -67,7 +67,7 @@ test("A. full flow across customer phone, waiter and admin — twice on the same
       await expect(waiter.page.getByText("2 × Vanilla Milk Tea")).toBeVisible();
       await expect(waiter.page.getByText(/Sugar: 50% · Ice: Less ice/)).toBeVisible();
       await expect(waiter.page.locator("main").getByText("KES 900").first()).toBeVisible();
-      const logo = waiter.page.locator("main").getByRole("img", { name: "Riverside Dr" });
+      const logo = waiter.page.locator("main").getByRole("img", { name: "Riverside Coffee" });
       await expect(logo, "receipt has no logo").toBeVisible();
       expect(await logo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
       await expect(waiter.page.getByText("Table 1", { exact: true })).toBeVisible();

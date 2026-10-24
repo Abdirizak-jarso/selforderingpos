@@ -9,7 +9,7 @@ import { ChartColumn } from "lucide-react";
 import { ColumnChart, Heatmap, HBars, ShareBar, type Part, type Point, type Row } from "./charts";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Riverside Dr · Analytics" };
+export const metadata = { title: "Riverside Coffee · Analytics" };
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const CATEGORY_COLORS = ["var(--viz-cat-1)", "var(--viz-cat-2)", "var(--viz-cat-3)", "var(--viz-cat-4)", "var(--viz-cat-5)"];

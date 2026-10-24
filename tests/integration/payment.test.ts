@@ -18,7 +18,7 @@ const fd = (o: Record<string, string>) => {
   return f;
 };
 const settings = (over: Record<string, string> = {}) =>
-  fd({ name: "Riverside Dr", themePrimary: "#4B2E83", themeAccent: "#F4B6C8", logoUrl: "/riversidedr-logo.svg", wallpaperUrl: "", wifiName: "", wifiPassword: "", tillNumber: "", paybillNumber: "630640", paybillAccount: "112300", ...over });
+  fd({ name: "Riverside Coffee", themePrimary: "#4B2E83", themeAccent: "#F4B6C8", logoUrl: "/riversidecoffee-logo.svg", wallpaperUrl: "", wifiName: "", wifiPassword: "", tillNumber: "", paybillNumber: "630640", paybillAccount: "112300", ...over });
 
 describe("payment details: which lines are shown", () => {
   it("a Paybill shows Paybill and Account; a till alone shows the till; the Paybill wins when both are set", () => {
@@ -50,7 +50,7 @@ describe("payment details: admin settings", () => {
     for (const bad of ["1123;DROP", "x".repeat(21), "<b>1</b>"]) {
       expect((await admin.updateRestaurant(null, settings({ paybillAccount: bad })))?.ok, `account ${bad}`).toBe(false);
     }
-    expect((await admin.updateRestaurant(null, settings({ paybillAccount: "Riverside Dr-01 B" })))?.ok).toBe(true); // letters, digits, space, dash are fine
+    expect((await admin.updateRestaurant(null, settings({ paybillAccount: "Riverside Coffee-01 B" })))?.ok).toBe(true); // letters, digits, space, dash are fine
   });
 
   it("an account number without a Paybill is dropped, and a Paybill needs no account", async () => {

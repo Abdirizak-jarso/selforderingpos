@@ -15,8 +15,8 @@ describe("app (PWA): manifest and icons", () => {
   const m = manifest();
 
   it("describes an installable app that opens full-screen on the staff area", () => {
-    expect(m.name).toBe("Riverside Dr");
-    expect(m.short_name).toBe("Riverside Dr");
+    expect(m.name).toBe("Riverside Coffee");
+    expect(m.short_name).toBe("Riverside Coffee");
     expect(m.display).toBe("standalone");
     expect(m.start_url).toBe("/staff");
     expect(m.scope).toBe("/");

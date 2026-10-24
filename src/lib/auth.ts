@@ -6,7 +6,7 @@ import type { Staff, StaffRole } from "@prisma/client";
 import { prisma } from "./db";
 import { cookieSecure } from "./cookieSecurity";
 
-const COOKIE = "riversidedr_staff";
+const COOKIE = "riversidecoffee_staff";
 const SESSION_HOURS = 14; // roughly one shift
 
 function sign(value: string): string {

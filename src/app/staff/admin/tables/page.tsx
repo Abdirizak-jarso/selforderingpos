@@ -88,7 +88,7 @@ export default async function TablesAdminPage() {
                 Open customer view ↗
               </a>
               <div className="mt-2 flex justify-center gap-2">
-                <a href={t.qr} download={`riversidedr-table-${t.number}.png`} className="btn-ghost btn-sm">
+                <a href={t.qr} download={`riversidecoffee-table-${t.number}.png`} className="btn-ghost btn-sm">
                   Download
                 </a>
                 <ActionTap action={regenerateTableQr.bind(null, t.id)} confirm="Old QR stops working!" className="btn-ghost btn-sm">

@@ -1,4 +1,4 @@
-# Riverside Dr — table ordering
+# Riverside Coffee — table ordering
 
 QR-code table ordering for customers plus waiter and admin views for staff (there is no separate kitchen screen: the waiter handles new orders).
 Next.js 14 (App Router) · TypeScript · PostgreSQL (Neon) + Prisma · Tailwind. Live updates use polling (3–4 s).
@@ -6,19 +6,19 @@ Next.js 14 (App Router) · TypeScript · PostgreSQL (Neon) + Prisma · Tailwind.
 ## Setup
 
 ```bash
-# 1. Database: create a Neon project (pick a region close to you, e.g. AWS eu-central-1) and a database named "riversidedr".
+# 1. Database: create a Neon project (pick a region close to you, e.g. AWS eu-central-1) and a database named "riversidecoffee".
 #    From the Neon dashboard copy the pooled and the direct connection strings.
 
 # 2. App
 npm install
 cp .env.example .env          # set DATABASE_URL (pooled), DIRECT_URL (direct) and AUTH_SECRET (long random string)
 npx prisma migrate deploy     # create tables (uses DIRECT_URL)
-npm run db:seed               # Riverside Dr, 1 branch, 6 tables, full menu, 3 staff
+npm run db:seed               # Riverside Coffee, 1 branch, 6 tables, full menu, 3 staff
 npm run dev                   # http://localhost:3000
 ```
 
 Local Postgres works too: point both `DATABASE_URL` and `DIRECT_URL` at it
-(e.g. `postgresql://riverside:riverside@localhost:5432/riverside_dr?schema=public`).
+(e.g. `postgresql://riverside:riverside@localhost:5432/riverside_coffee?schema=public`).
 
 Every build (`npm run build`, so every Vercel deploy) first runs `prisma migrate deploy`, so new database columns reach the live database with the code that needs them. `DIRECT_URL` must be set in the Vercel build environment.
 
@@ -63,7 +63,7 @@ a few hours afterwards.
 
 ## Install as an app (PWA)
 
-Riverside Dr can be installed like an app: its own home-screen icon, opens full-screen without browser bars, with shortcuts to Tables and Analytics.
+Riverside Coffee can be installed like an app: its own home-screen icon, opens full-screen without browser bars, with shortcuts to Tables and Analytics.
 Staff: Android Chrome ⋮ → *Install app*; iPhone/iPad Safari *Share* → *Add to Home Screen*; computer Chrome/Edge → the install icon in the
 address bar (or the **Install app** button in the staff header). Admin → Settings repeats these steps. Installing needs **https** (the live
 Vercel address is fine; plain `http://192.168…` on a shop network is not offered for install, but still works in the browser).
@@ -114,7 +114,7 @@ Staff sign-in is throttled in the database: 8 wrong PINs per address in 5 minute
 
 ```bash
 cp .env.test.example .env.test   # or edit .env.test: DATABASE_URL / DIRECT_URL MUST point at a database whose name ends in _test
-createdb riverside_dr_test
+createdb riverside_coffee_test
 npm run test:all                 # Vitest (integration) + Playwright (end to end, phones + staff screens)
 npm test                         # Vitest only, ~10 s
 npm run test:e2e                 # Playwright only, ~6 min (starts its own dev server on :3100, building into .next-e2e so it never disturbs `npm run dev`)
@@ -132,4 +132,4 @@ Load test (busy night, 60 phones + staff screens): `npx tsx tests/load/seedLoad.
 - Prices are stored in whole KES; order lines snapshot the item name and price, so menu edits don't alter past orders.
 - PINs are stored as HMAC hashes keyed by `AUTH_SECRET` — changing that secret invalidates all PINs (re-seed or reset them).
 - The schema supports multiple restaurants/branches; the UI currently assumes staff work at a single branch.
-- `public/riversidedr-logo.svg` is a placeholder wordmark — swap in the real logo and update Admin → Settings → Logo URL.
+- `public/riversidecoffee-logo.svg` is a placeholder wordmark — swap in the real logo and update Admin → Settings → Logo URL.

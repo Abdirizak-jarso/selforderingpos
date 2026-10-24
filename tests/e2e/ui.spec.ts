@@ -139,7 +139,7 @@ test("UI: menu photos load in the category strip and in the item sheet", async (
 });
 
 test("UI: the wallpaper banner is shown above the menu when set, and the table stand shows a Wi-Fi QR next to the menu QR", async ({ browser, baseURL }) => {
-  await db.restaurant.updateMany({ data: { wallpaperUrl: "/riversidedr-logo.svg", wifiName: "Riverside Dr Guest", wifiPassword: "guest-wifi-1" } });
+  await db.restaurant.updateMany({ data: { wallpaperUrl: "/riversidecoffee-logo.svg", wifiName: "Riverside Coffee Guest", wifiPassword: "guest-wifi-1" } });
   const { ctx, page } = await newCustomer(browser, baseURL!);
   await page.goto(tableUrl(w, 0));
   await enterMenu(page);
@@ -150,7 +150,7 @@ test("UI: the wallpaper banner is shown above the menu when set, and the table s
   const admin = await newStaff(browser, baseURL!, PINS.ADMIN, /\/staff\/admin/);
   await admin.page.goto("/staff/admin/tables");
   const card = admin.page.locator("article").filter({ hasText: "Table 1" }).first();
-  await expect(card.getByAltText(/join the Riverside Dr Guest Wi-Fi/)).toBeVisible();
+  await expect(card.getByAltText(/join the Riverside Coffee Guest Wi-Fi/)).toBeVisible();
   await expect(card.getByAltText("QR code for table 1")).toBeVisible();
   await expect(card.getByText(/Connect to Wi.Fi/)).toBeVisible();
   await admin.ctx.close();
@@ -372,11 +372,11 @@ test("UI: admin can set the Paybill and Account in Settings, and the receipt pri
   const admin = await newStaff(browser, baseURL!, PINS.ADMIN, /\/staff\/admin/);
   await admin.page.goto("/staff/admin/settings");
   await admin.page.getByLabel("Paybill number").fill("555444");
-  await admin.page.getByLabel("Account number").fill("Riverside Dr-9");
+  await admin.page.getByLabel("Account number").fill("Riverside Coffee-9");
   await admin.page.getByRole("button", { name: "Save settings" }).click();
   await expect(admin.page.getByText("Saved")).toBeVisible();
   const r = await db.restaurant.findFirstOrThrow();
-  expect([r.paybillNumber, r.paybillAccount]).toEqual(["555444", "Riverside Dr-9"]);
+  expect([r.paybillNumber, r.paybillAccount]).toEqual(["555444", "Riverside Coffee-9"]);
   // a malformed Paybill is refused with a clear message
   await admin.page.getByLabel("Paybill number").fill("12");
   await admin.page.getByRole("button", { name: "Save settings" }).click();
@@ -385,7 +385,7 @@ test("UI: admin can set the Paybill and Account in Settings, and the receipt pri
   const order = await db.order.create({ data: { tableId: w.tables[0].id, seatingId: "pb", total: 450, status: "SERVED", items: { create: [{ menuItemId: w.menu.milkTea.id, name: "Vanilla Milk Tea", unitPrice: 450, quantity: 1, selectedOptions: {} }] } } });
   await admin.page.goto(`/staff/receipt/${order.id}`);
   await expect(admin.page.getByText("Paybill: 555444")).toBeVisible();
-  await expect(admin.page.getByText("Account: Riverside Dr-9")).toBeVisible();
+  await expect(admin.page.getByText("Account: Riverside Coffee-9")).toBeVisible();
   await expect(admin.page.getByText(/^Till:/)).toHaveCount(0);
 
   await db.restaurant.updateMany({ data: { paybillNumber: null, paybillAccount: null, tillNumber: "246810" } });

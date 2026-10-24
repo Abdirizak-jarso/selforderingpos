@@ -1,4 +1,4 @@
-// Renders the app icons from public/riversidedr-logo.svg (run: node scripts/make_icons.mjs).
+// Renders the app icons from public/riversidecoffee-logo.svg (run: node scripts/make_icons.mjs).
 // "any" icons: the logo on a cream square. "maskable": the logo smaller, inside the safe zone, so Android can crop it to a circle
 // or rounded square without cutting the lettering. Output: public/icons/*.png
 import { chromium } from "@playwright/test";
@@ -7,7 +7,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const svg = readFileSync(resolve(root, "public/riversidedr-logo.svg"), "utf8");
+const svg = readFileSync(resolve(root, "public/riversidecoffee-logo.svg"), "utf8");
 const out = resolve(root, "public/icons");
 mkdirSync(out, { recursive: true });
 const CREAM = "#F7F1E8";

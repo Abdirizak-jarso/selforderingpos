@@ -95,24 +95,24 @@ const MENU: [string, Item[]][] = [
 const token = () => randomBytes(12).toString("base64url");
 
 async function main() {
-  const existing = await prisma.restaurant.findFirst({ where: { name: "Riverside Dr" } });
+  const existing = await prisma.restaurant.findFirst({ where: { name: "Riverside Coffee" } });
   if (existing) {
-    console.log("Riverside Dr already seeded — skipping. Run `npx prisma migrate reset` to reseed from scratch.");
+    console.log("Riverside Coffee already seeded — skipping. Run `npx prisma migrate reset` to reseed from scratch.");
     return;
   }
 
   const restaurant = await prisma.restaurant.create({
     data: {
-      name: "Riverside Dr",
+      name: "Riverside Coffee",
       themePrimary: "#0022C2",
       themeAccent: "#C9D3FF",
-      logoUrl: "/riversidedr-logo.svg",
+      logoUrl: "/riversidecoffee-logo.svg",
       // Payment details are set by the owner in Admin -> Settings.
     },
   });
 
   const branch = await prisma.branch.create({
-    data: { restaurantId: restaurant.id, name: "Riverside Main" },
+    data: { restaurantId: restaurant.id, name: "Riverside Coffee Main" },
   });
 
   for (let n = 1; n <= 6; n++) {
@@ -147,7 +147,7 @@ async function main() {
   }
 
   const itemCount = MENU.reduce((n, [, items]) => n + items.length, 0);
-  console.log(`Seeded Riverside Dr: 1 branch, 6 tables, 2 staff, ${MENU.length} categories, ${itemCount} items.`);
+  console.log(`Seeded Riverside Coffee: 1 branch, 6 tables, 2 staff, ${MENU.length} categories, ${itemCount} items.`);
   console.log("Staff PINs — Admin 1234, Waiter 1111 (change these in the admin view, or set your own with `npm run db:pins`).");
 }
 

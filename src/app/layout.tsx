@@ -19,11 +19,11 @@ const serif = Cormorant_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: "Riverside Dr",
-  description: "Order boba and coffee from your table at Riverside Dr",
-  applicationName: "Riverside Dr",
+  title: "Riverside Coffee",
+  description: "Order boba and coffee from your table at Riverside Coffee",
+  applicationName: "Riverside Coffee",
   // installed on an iPhone/iPad home screen: its own icon and name, opens full-screen
-  appleWebApp: { capable: true, title: "Riverside Dr", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Riverside Coffee", statusBarStyle: "default" },
   icons: { apple: "/icons/apple-touch-icon.png" },
 };
 

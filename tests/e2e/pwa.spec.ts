@@ -26,7 +26,7 @@ test.describe("app (PWA): installable", () => {
     const res = await page.request.get(href!);
     expect(res.status()).toBe(200);
     const m = await res.json();
-    expect(m).toMatchObject({ name: "Riverside Dr", display: "standalone", start_url: "/staff", theme_color: "#0022C2" });
+    expect(m).toMatchObject({ name: "Riverside Coffee", display: "standalone", start_url: "/staff", theme_color: "#0022C2" });
     for (const icon of m.icons) {
       const r = await page.request.get(icon.src);
       expect(r.status(), icon.src).toBe(200);
@@ -85,7 +85,7 @@ test.describe("app (PWA): installable", () => {
   test("Admin → Settings explains how to install on Android, iPhone and a computer", async ({ browser, baseURL }) => {
     const admin = await newStaff(browser, baseURL!, PINS.ADMIN, /\/staff\/admin/);
     await admin.page.goto("/staff/admin/settings");
-    const card = admin.page.getByRole("region", { name: "Install Riverside Dr as an app" });
+    const card = admin.page.getByRole("region", { name: "Install Riverside Coffee as an app" });
     await expect(card).toBeVisible();
     await expect(card.getByText(/Install app/).first()).toBeVisible();
     await expect(card.getByText(/Add to Home Screen/)).toBeVisible();

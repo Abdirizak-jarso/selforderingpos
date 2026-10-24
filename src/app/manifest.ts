@@ -1,12 +1,12 @@
 import type { MetadataRoute } from "next";
 
-/** Makes Riverside Dr installable as an app (a PWA): its own icon, opens full-screen. Served at /manifest.webmanifest. */
+/** Makes Riverside Coffee installable as an app (a PWA): its own icon, opens full-screen. Served at /manifest.webmanifest. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/staff",
-    name: "Riverside Dr",
-    short_name: "Riverside Dr",
-    description: "Riverside Dr table ordering: waiter board, admin and analytics.",
+    name: "Riverside Coffee",
+    short_name: "Riverside Coffee",
+    description: "Riverside Coffee table ordering: waiter board, admin and analytics.",
     start_url: "/staff",
     scope: "/",
     display: "standalone",

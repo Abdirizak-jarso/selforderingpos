@@ -1,5 +1,5 @@
 /*
- * Riverside Dr service worker. Deliberately small and cautious.
+ * Riverside Coffee service worker. Deliberately small and cautious.
  *
  * It ONLY does two things:
  *   1. Keeps the app's own images, icons and static files so the app opens faster.
@@ -8,7 +8,7 @@
  * It NEVER stores orders, tables, sales, sign-in or any other live data: anything that is not a plain GET of a static file
  * goes straight to the network untouched. Showing a stale table or order to a waiter would be worse than showing nothing.
  */
-const VERSION = "riversidedr-sw-v1";
+const VERSION = "riversidecoffee-sw-v1";
 const STATIC_CACHE = `${VERSION}-static`;
 const MEDIA_CACHE = `${VERSION}-media`;
 const OFFLINE_URL = "/offline.html";
@@ -17,7 +17,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(STATIC_CACHE)
-      .then((cache) => cache.addAll([OFFLINE_URL, "/icons/icon-192.png", "/riversidedr-logo.svg"]))
+      .then((cache) => cache.addAll([OFFLINE_URL, "/icons/icon-192.png", "/riversidecoffee-logo.svg"]))
       .then(() => self.skipWaiting()),
   );
 });
@@ -72,7 +72,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   // Menu photos and the logo: show the kept copy at once, refresh it quietly in the background.
-  if (url.pathname.startsWith("/menu/") || url.pathname === "/riversidedr-logo.svg") {
+  if (url.pathname.startsWith("/menu/") || url.pathname === "/riversidecoffee-logo.svg") {
     event.respondWith(staleWhileRevalidate(request, MEDIA_CACHE));
   }
   // Anything else (page data, fonts from other origins...) is not handled here.

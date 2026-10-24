@@ -154,9 +154,9 @@ describe("F. option summaries", () => {
 
 describe("Wi-Fi QR text (table stand)", () => {
   it("uses the standard WIFI: format and escapes the special characters", () => {
-    expect(wifiQrText("Riverside Dr Guest", "pass1234")).toBe("WIFI:T:WPA;S:Riverside Dr Guest;P:pass1234;;");
-    expect(wifiQrText("Riverside Dr Guest")).toBe("WIFI:T:nopass;S:Riverside Dr Guest;;");
-    expect(wifiQrText("Riverside Dr Guest", "")).toBe("WIFI:T:nopass;S:Riverside Dr Guest;;");
+    expect(wifiQrText("Riverside Coffee Guest", "pass1234")).toBe("WIFI:T:WPA;S:Riverside Coffee Guest;P:pass1234;;");
+    expect(wifiQrText("Riverside Coffee Guest")).toBe("WIFI:T:nopass;S:Riverside Coffee Guest;;");
+    expect(wifiQrText("Riverside Coffee Guest", "")).toBe("WIFI:T:nopass;S:Riverside Coffee Guest;;");
     // ; , : " and \ would otherwise end a field early — a guest could not join, or a crafted name could inject fields
     expect(wifiQrText('a;b,c:d"e\\f', 'p;w:"\\')).toBe(String.raw`WIFI:T:WPA;S:a\;b\,c\:d\"e\\f;P:p\;w\:\"\\;;`);
   });

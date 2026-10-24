@@ -26,7 +26,7 @@ export async function resetDb() {
 
 /** A realistic venue: 1 restaurant, 1 branch, 20 tables, a menu with options, staff of every role. */
 export async function seedWorld(opts: { tables?: number } = {}) {
-  const restaurant = await db.restaurant.create({ data: { name: "Riverside Dr", paybillNumber: "630640", paybillAccount: "112300", logoUrl: "/riversidedr-logo.svg" } });
+  const restaurant = await db.restaurant.create({ data: { name: "Riverside Coffee", paybillNumber: "630640", paybillAccount: "112300", logoUrl: "/riversidecoffee-logo.svg" } });
   const branch = await db.branch.create({ data: { restaurantId: restaurant.id, name: "Main" } });
 
   const tables = [];
