@@ -94,8 +94,8 @@ export function Intro({
           </h1>
           <span aria-hidden className="mt-6 block h-px origin-left bg-white/50" style={{ animation: "intro-line 1.2s cubic-bezier(.2,.7,.2,1) 800ms both" }} />
           <blockquote className="mt-5 [@media(max-height:700px)]:hidden" style={rise(900)}>
-            <p className="font-serif text-[20px] italic leading-7 text-white/95">“Slow mornings. Good coffee.”</p>
-            <footer className="mt-1.5 text-[12px] font-light tracking-[0.04em] text-white/60">Pull up a chair, you're home.</footer>
+            <p className="font-serif text-[19px] italic leading-[1.45] text-white/95">“Every cup has a story, and every guest becomes part of ours.”</p>
+            <footer className="mt-1.5 text-[12px] font-light tracking-[0.04em] text-white/60">Some stories live in between the lines.</footer>
           </blockquote>
 
           <div className="mt-7 space-y-3" style={rise(1100)}>
