@@ -1,10 +1,10 @@
 {
-  "name": "riverside-dr",
+  "name": "riverside-coffee",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma migrate deploy && next build",
+    "build": "DIRECT_URL=\"${DIRECT_URL:-${DATABASE_URL_UNPOOLED:-$POSTGRES_URL_NON_POOLING}}\" prisma migrate deploy && next build",
     "start": "next start",
     "lint": "next lint",
     "db:migrate": "prisma migrate deploy",
