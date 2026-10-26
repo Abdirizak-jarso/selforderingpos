@@ -20,8 +20,8 @@ export function optionSummary(options: unknown): string {
     .join(" · ");
 }
 
-/** "Table 4", or "Takeaway" for the built-in counter (table number 0). */
-export const tableLabel = (number: number): string => (number === 0 ? "Takeaway" : `Table ${number}`);
+/** "Table 4", or "Walk-in" for the built-in counter (table number 0). */
+export const tableLabel = (number: number): string => (number === 0 ? "Walk-in" : `Table ${number}`);
 
 export const TIMEZONE = "Africa/Nairobi";
 

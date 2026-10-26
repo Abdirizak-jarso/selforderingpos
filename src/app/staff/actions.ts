@@ -125,7 +125,7 @@ export async function placeTakeawayOrder(
           return;
         }
         if ((await tx.order.count({ where: { tableId: counter.id, closedAt: null } })) >= MAX_OPEN_TAKEAWAY) {
-          throw new ActionError("There are a lot of takeaway tickets open. Finish or cancel some first.");
+          throw new ActionError("There are a lot of walk-in tickets open. Finish or cancel some first.");
         }
         const created = await tx.order.create({
           data: {
@@ -163,7 +163,7 @@ export async function markTakeawayPaid(orderId: string): Promise<Result> {
       where: { id: orderId, closedAt: null, paidAt: null, status: { in: ["PLACED", "PREPARING", "READY"] }, table: { branchId: staff.branchId, isCounter: true } },
       data: { paidAt: new Date() },
     });
-    if (res.count === 0) throw new ActionError("This ticket is already paid, handed over, or not a takeaway.");
+    if (res.count === 0) throw new ActionError("This ticket is already paid, handed over, or not a walk-in.");
   });
 }
 

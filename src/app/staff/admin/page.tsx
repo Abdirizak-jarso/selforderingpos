@@ -84,7 +84,7 @@ export default async function SalesPage({ searchParams }: { searchParams: { date
             {rows.map((o) => (
               <tr key={o.id}>
                 <td className="num px-4 py-3">{timeOf(o.paidAt!)}</td>
-                <td className="num px-4 py-3">{o.table.number === 0 ? "Takeaway" : o.table.number}</td>
+                <td className="num px-4 py-3">{o.table.number === 0 ? "Walk-in" : o.table.number}</td>
                 <td className="px-4 py-3 text-ink/70">{o.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}</td>
                 <td className="num px-4 py-3 text-right">{kes(o.total)}</td>
                 <td className="num px-4 py-3 text-right font-semibold">{kes(o.running)}</td>

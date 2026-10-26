@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, Plus, ShoppingBag, UserPlus } from "lucide-react";
+import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, ShoppingBag } from "lucide-react";
 import type { OrderStatus } from "@prisma/client";
 import { usePoll } from "@/lib/usePoll";
 import { chime } from "@/lib/chime";
@@ -58,7 +58,7 @@ const STATE_STYLE: Record<TableState, { badge: string; strip: string }> = {
 export function WaiterBoard() {
   const { data, error, refresh } = usePoll<{ tables: WaiterTable[]; takeaway: WaiterOrder[] }>("/api/staff/waiter", 3000);
   const [toast, setToast] = useState<string | null>(null);
-  const [newOrder, setNewOrder] = useState<{ mode: "takeaway" | "table"; tableId: string | null } | null>(null); // the waiter's "New order" screen
+  const [newOrder, setNewOrder] = useState(false); // the waiter's walk-in order screen
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // orders that just arrived: their table card glows for a few seconds
   const sound = useSoundToggle("riversidecoffee:waiter:sound");
   useWakeLock(true);
@@ -107,13 +107,9 @@ export function WaiterBoard() {
         <h1 className="t-h1">Tables</h1>
         {error && <span className="badge !bg-red-600/10 !text-red-700">{error}</span>}
         <div className="ml-auto flex items-center gap-2">
-          {/* A customer at the counter: a ticket of its own, paid and handed over like a till. */}
-          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder({ mode: "takeaway", tableId: null })} disabled={!data}>
-            <Icon as={ShoppingBag} size={16} /> Takeaway
-          </button>
-          {/* A walk-in who sits down: one tap opens the order screen with the first free table already chosen. */}
-          <button className="btn-ghost btn-sm gap-1.5" onClick={() => setNewOrder({ mode: "table", tableId: tables.find((t) => t.state === "AVAILABLE")?.id ?? null })} disabled={!data}>
-            <Icon as={UserPlus} size={16} /> Walk-in at a table
+          {/* A customer walks in: a ticket of its own, paid and handed over like a till. No table to choose. */}
+          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder(true)} disabled={!data}>
+            <Icon as={ShoppingBag} size={16} /> Walk-in
           </button>
           <SoundButton {...sound} />
         </div>
@@ -166,9 +162,9 @@ export function WaiterBoard() {
       {!data && !error && <BoardSkeleton />}
 
       {takeaway.length > 0 && (
-        <section className="mb-6" aria-label="Takeaway tickets">
+        <section className="mb-6" aria-label="Walk-in tickets">
           <h2 className="t-h2 mb-3">
-            Takeaway <span className="num text-ink/40">{takeaway.length}</span>
+            Walk-ins <span className="num text-ink/40">{takeaway.length}</span>
           </h2>
           <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {takeaway.map((o) => (
@@ -181,16 +177,13 @@ export function WaiterBoard() {
       {takeaway.length > 0 && <h2 className="t-h2 mb-3">Tables</h2>}
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tables.map((t) => (
-          <TableCard key={t.id} table={t} fresh={t.orders.some((o) => fresh.has(o.id))} onChange={refresh} onError={setToast} onTakeOrder={() => setNewOrder({ mode: "table", tableId: t.id })} />
+          <TableCard key={t.id} table={t} fresh={t.orders.some((o) => fresh.has(o.id))} onChange={refresh} onError={setToast}  />
         ))}
       </div>
 
       {newOrder && (
         <NewOrder
-          tables={tables.map((t) => ({ id: t.id, number: t.number, state: t.state }))}
-          initialTableId={newOrder.tableId}
-          initialMode={newOrder.mode}
-          onClose={() => setNewOrder(null)}
+          onClose={() => setNewOrder(false)}
           onPlaced={(message) => {
             setToast(message);
             refresh();
@@ -242,7 +235,7 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
   );
 }
 
-function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: { table: WaiterTable; fresh?: boolean; onChange: () => void; onError: (m: string) => void; onTakeOrder: () => void }) {
+function TableCard({ table: t, fresh = false, onChange, onError }: { table: WaiterTable; fresh?: boolean; onChange: () => void; onError: (m: string) => void }) {
   const router = useRouter();
   const style = STATE_STYLE[t.state];
   const o = t.order;
@@ -321,9 +314,6 @@ function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: 
         {t.state === "CLAIMED" && (
           <>
             <p className="text-sm text-ink/50">Guests are looking at the menu</p>
-            <button className="btn-primary w-full" onClick={onTakeOrder}>
-              Take order
-            </button>
             <ActionButton className="btn-ghost btn-sm w-full" confirm="Tap to release" action={() => clearTable(t.id)} {...common}>
               Release
             </ActionButton>
@@ -374,11 +364,6 @@ function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: 
             </ActionButton>
           </>
         )}
-        {(t.state === "IN_PROGRESS" || t.state === "READY" || t.state === "SERVED") && (
-          <button className="btn-ghost btn-sm w-full gap-1.5" onClick={onTakeOrder}>
-            <Icon as={Plus} size={16} /> Add items
-          </button>
-        )}
         {(t.state === "SERVED" || t.state === "PAID" || (o && o.status !== "PAID")) && (
           <div className="flex items-center gap-2">
             {t.state === "SERVED" && (
@@ -405,7 +390,7 @@ function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: 
   );
 }
 
-/** One takeaway customer: prepare, hand over, take payment. Each ticket is on its own, so nothing here affects a table or another customer. */
+/** One walk-in customer: prepare, hand over, take payment. Each ticket is on its own, so nothing here affects a table or another customer. */
 function TakeawayCard({ order: o, onChange, onError }: { order: WaiterOrder; onChange: () => void; onError: (m: string) => void }) {
   const router = useRouter();
   const common = { onDone: onChange, onError };
@@ -418,7 +403,7 @@ function TakeawayCard({ order: o, onChange, onError }: { order: WaiterOrder; onC
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${strip}`} />
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="label !mb-0">Takeaway</p>
+          <p className="label !mb-0">Walk-in</p>
           <p className="truncate text-xl font-semibold leading-tight">{o.customerName || `#${o.id.slice(-4).toUpperCase()}`}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">

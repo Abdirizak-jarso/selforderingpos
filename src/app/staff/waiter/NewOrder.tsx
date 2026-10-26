@@ -3,17 +3,14 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Minus, Plus, Search, ShoppingBag, X } from "lucide-react";
 import { choiceSurcharge, defaultChoice, kes } from "@/lib/format";
-import { TABLE_STATE_LABEL, type TableState } from "@/lib/orders";
 import { BottomSheet } from "@/components/sheet";
 import { Icon, Spinner } from "@/components/ui";
-import { placeTakeawayOrder, placeWaiterOrder } from "../actions";
+import { placeTakeawayOrder } from "../actions";
 
 type Stock = { option: string | null; counts: Record<string, number> };
 type MenuItem = { id: string; name: string; price: number; stock: Stock | null; options: { name: string; choices: string[] }[] };
 type Category = { id: string; name: string; items: MenuItem[] };
 type Line = { key: string; menuItemId: string; name: string; unitPrice: number; quantity: number; selectedOptions: Record<string, string>; notes: string };
-
-export type NewOrderTable = { id: string; number: number; state: TableState };
 
 const MAX_QTY = 20;
 const lineKey = (id: string, options: Record<string, string>, notes: string) => `${id}|${JSON.stringify(options)}|${notes}`;
@@ -26,27 +23,12 @@ const outEverywhere = (item: MenuItem) => !!item.stock && Object.values(item.sto
 const priceWith = (item: MenuItem, selected: Record<string, string>) => item.price + item.options.reduce((sum, o) => sum + choiceSurcharge(selected[o.name] ?? ""), 0);
 
 /**
- * The waiter's order screen for walk-ins and guests without a phone: pick the table, tap the items, place the order.
- * It becomes an ordinary order for that table (the waiter's name is kept on it), so the rest of the board works as usual.
+ * The waiter's walk-in screen, like a till: tap the items, optionally add a name to call out and whether they have paid,
+ * and place the order. There is no table to choose: a walk-in is a ticket of its own on the board.
  */
-export function NewOrder({
-  tables,
-  initialTableId,
-  initialMode = "table",
-  onClose,
-  onPlaced,
-}: {
-  tables: NewOrderTable[];
-  initialTableId: string | null;
-  /** Takeaway: a customer at the counter, a ticket of its own with no table. Table: seat the guest at a table. */
-  initialMode?: "takeaway" | "table";
-  onClose: () => void;
-  onPlaced: (message: string) => void;
-}) {
-  const [mode, setMode] = useState<"takeaway" | "table">(initialMode);
-  const [tableId, setTableId] = useState(initialTableId ?? "");
+export function NewOrder({ onClose, onPlaced }: { onClose: () => void; onPlaced: (message: string) => void }) {
   const [customerName, setCustomerName] = useState("");
-  const [paid, setPaid] = useState(false); // takeaway: the customer already paid at the counter
+  const [paid, setPaid] = useState(false); // the customer already paid at the counter
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -94,7 +76,6 @@ export function NewOrder({
 
   const count = cart.reduce((n, l) => n + l.quantity, 0);
   const total = cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  const table = tables.find((t) => t.id === tableId);
 
   const add = (item: MenuItem, selected: Record<string, string>, quantity: number, notes = "") => {
     const key = lineKey(item.id, selected, notes);
@@ -108,76 +89,39 @@ export function NewOrder({
     setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.quantity + by <= 0 ? [] : [{ ...l, quantity: Math.min(MAX_QTY, l.quantity + by) }])));
   const setNote = (key: string, notes: string) => setCart((c) => c.map((l) => (l.key === key ? { ...l, notes: notes.slice(0, 200) } : l)));
 
-  const takeaway = mode === "takeaway";
-  const where = takeaway ? "takeaway" : table ? `table ${table.number}` : "";
   const place = (sellAnyway = false) => {
-    if (!takeaway && !table) return setError("Pick the table first.");
     setError(null);
     setShort(false);
     start(async () => {
       const lines = cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, selectedOptions: l.selectedOptions, notes: l.notes.trim() || undefined }));
-      const res = takeaway
-        ? await placeTakeawayOrder(lines, { requestId: requestId.current, customerName, paid, sellAnyway })
-        : await placeWaiterOrder(table!.id, lines, requestId.current, sellAnyway);
+      const res = await placeTakeawayOrder(lines, { requestId: requestId.current, customerName, paid, sellAnyway });
       if (!res.ok) {
         setShort(!!res.stock);
         return setError(res.error);
       }
-      onPlaced(takeaway ? "Takeaway ticket placed" : `Order placed for table ${table!.number}`);
+      onPlaced("Walk-in order placed");
       onClose();
     });
   };
 
   return (
-    <div data-testid="new-order" role="dialog" aria-modal="true" aria-label="New order" className="fixed inset-0 z-[35] flex flex-col bg-cream">
+    <div data-testid="new-order" role="dialog" aria-modal="true" aria-label="Walk-in order" className="fixed inset-0 z-[35] flex flex-col bg-cream">
       <header className="border-b border-black/[0.08] bg-white px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
-          <h2 className="t-h2 flex-1">New order</h2>
+          <h2 className="t-h2 flex-1">Walk-in order</h2>
           <button className="btn-ghost btn-sm" onClick={onClose} aria-label="Close">
             <Icon as={X} size={18} />
           </button>
         </div>
-        <div className="mx-auto mt-3 max-w-3xl">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-ink/5 p-1" role="tablist" aria-label="Order type">
-            {([["takeaway", "Takeaway"], ["table", "At a table"]] as const).map(([m, label]) => (
-              <button
-                key={m}
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => setMode(m)}
-                className={`min-h-[40px] rounded-lg text-sm font-medium transition ${mode === m ? "bg-white text-brand shadow-sm" : "text-ink/60"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {takeaway ? (
-            <div className="mt-3 flex flex-wrap items-end gap-3">
-              <label className="block min-w-[180px] flex-1">
-                <span className="label">Name or number (optional)</span>
-                <input className="input w-full" maxLength={40} value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="to call out when it is ready" />
-              </label>
-              <label className="flex min-h-[52px] items-center gap-2 text-sm">
-                <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--brand))]" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
-                Customer has paid
-              </label>
-            </div>
-          ) : (
-            <div className="mt-3">
-              <label className="label" htmlFor="new-order-table">
-                Table
-              </label>
-              <p className="t-small mb-1.5 text-ink/50">The guest is seated at this table when you place the order.</p>
-              <select id="new-order-table" className="input w-full" value={tableId} onChange={(e) => setTableId(e.target.value)}>
-                <option value="">Choose a table…</option>
-                {tables.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    Table {t.number} · {TABLE_STATE_LABEL[t.state]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+        <div className="mx-auto mt-3 flex max-w-3xl flex-wrap items-end gap-3">
+          <label className="block min-w-[180px] flex-1">
+            <span className="label">Name or number (optional)</span>
+            <input className="input w-full" maxLength={40} value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="to call out when it is ready" />
+          </label>
+          <label className="flex min-h-[52px] items-center gap-2 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-[rgb(var(--brand))]" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
+            Customer has paid
+          </label>
         </div>
       </header>
 
@@ -301,16 +245,15 @@ export function NewOrder({
                   Sell anyway: the stock count will go below zero
                 </button>
               )}
-              <button className="btn-primary w-full" disabled={pending || count === 0 || (!takeaway && !table)} onClick={() => place()}>
-                {pending ? <Spinner /> : takeaway || table ? `Place order for ${where} · ${kes(total)}` : "Pick a table first"}
+              <button className="btn-primary w-full" disabled={pending || count === 0} onClick={() => place()}>
+                {pending ? <Spinner /> : `Place order · ${kes(total)}`}
               </button>
             </div>
           }
         >
           <div className="px-4 pb-4 pt-1">
-            <h3 className="t-h2">{takeaway ? "Takeaway" : table ? `Table ${table.number}` : "Review order"}</h3>
-            {takeaway && (customerName.trim() || paid) && <p className="mt-1 text-sm text-ink/60">{[customerName.trim(), paid ? "Paid" : ""].filter(Boolean).join(" · ")}</p>}
-            {!takeaway && !table && <p className="mt-1 text-sm text-red-700">Close this and choose the table at the top.</p>}
+            <h3 className="t-h2">Walk-in</h3>
+            {(customerName.trim() || paid) && <p className="mt-1 text-sm text-ink/60">{[customerName.trim(), paid ? "Paid" : ""].filter(Boolean).join(" · ")}</p>}
             {cart.length === 0 && <p className="mt-4 text-ink/50">The order is empty.</p>}
             <ul className="mt-3 divide-y divide-black/[0.06]">
               {cart.map((l) => (

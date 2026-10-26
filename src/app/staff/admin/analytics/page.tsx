@@ -84,7 +84,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
             <Section title="Sales by category" note="Share of revenue." flat>
               <Categories a={a} />
             </Section>
-            <Section title="Revenue by table" note="Your busiest tables, and the takeaway counter." flat>
+            <Section title="Revenue by table" note="Your busiest tables, and walk-ins." flat>
               <HBars
                 ariaLabel="Revenue by table"
                 rows={a.tables.slice(0, 8).map((t): Row => ({ label: tableLabel(t.number), value: t.revenue, valueText: kes(t.revenue), tipTitle: `${tableLabel(t.number)} · ${t.orders} order${t.orders === 1 ? "" : "s"}` }))}
