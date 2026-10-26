@@ -20,6 +20,16 @@ enum StaffRole {
   ADMIN
 }
 
+enum StockReason {
+  SALE
+  // Put back when an order is voided before its items were used.
+  RETURN
+  RESTOCK
+  WASTE
+  // The admin counted what is on the shelf and corrected the number.
+  COUNT
+}
+
 enum OptionType {
   SINGLE_SELECT
 }
@@ -123,6 +133,46 @@ model MenuItem {
   options     ItemOption[]
   orderItems  OrderItem[]
   images      MenuImage[]
+  // Inventory (Admin -> Inventory). Off by default: made-to-order drinks are not counted.
+  trackStock  Boolean      @default(false)
+  // When set, each choice of this option (e.g. "Flavor") has its own count; otherwise the item has a single count.
+  stockOption String?
+  stock       StockLevel[]
+  stockMoves  StockMovement[]
+}
+
+// How many of a counted item are on hand. One row per item, or per choice of the item's `stockOption`.
+model StockLevel {
+  id         String   @id @default(cuid())
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  // "" for the whole item, otherwise the choice (e.g. "Pistachio").
+  variant    String   @default("")
+  qty        Int
+  // Flagged as low at or below this number (0 = only flagged when it runs out).
+  lowAt      Int      @default(0)
+
+  @@unique([menuItemId, variant])
+}
+
+// Every change to a count: who, when, why and which order. The item name is copied so history outlives a deleted item.
+model StockMovement {
+  id         String      @id @default(cuid())
+  menuItemId String?
+  menuItem   MenuItem?   @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  itemName   String
+  variant    String      @default("")
+  delta      Int
+  qtyAfter   Int
+  reason     StockReason
+  note       String?
+  orderId    String?
+  staffName  String?
+  createdAt  DateTime    @default(now())
+
+  @@index([createdAt])
+  @@index([orderId])
+  @@index([menuItemId, createdAt])
 }
 
 // A generated menu photo, kept in the database (the hosting has no writable disk). Served at /api/menu-image/<id>.

@@ -19,9 +19,28 @@ export async function GET() {
       items: {
         where: { available: true },
         orderBy: { sortOrder: "asc" },
-        select: { id: true, name: true, price: true, options: { orderBy: { sortOrder: "asc" }, select: { name: true, choices: true } } },
+        select: {
+          id: true,
+          name: true,
+          price: true,
+          trackStock: true,
+          stockOption: true,
+          stock: { select: { variant: true, qty: true } },
+          options: { orderBy: { sortOrder: "asc" }, select: { name: true, choices: true } },
+        },
       },
     },
   });
-  return NextResponse.json({ categories }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(
+    {
+      categories: categories.map((c) => ({
+        ...c,
+        items: c.items.map(({ trackStock, stockOption, stock, ...item }) => ({
+          ...item,
+          // null: not counted. Otherwise how many are left: under "" for the whole item, or per choice of `option`.
+          stock: trackStock && stock.length ? { option: stockOption, counts: Object.fromEntries(stock.map((l) => [l.variant, l.qty])) } : null,
+        })),
+      })),
+    },
+    { headers: { "Cache-Control": "no-store" } });
 }

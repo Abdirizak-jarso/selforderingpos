@@ -17,7 +17,7 @@ export type World = Awaited<ReturnType<typeof seedWorld>>;
 export async function resetDb() {
   assertTestDb();
   await db.$executeRawUnsafe(
-    `TRUNCATE "LoginFailure","SeatDevice","MenuImage","Review","OrderItem","Order","WaiterCall","ItemOption","MenuItem","MenuCategory","Staff","Table","Branch","Restaurant" RESTART IDENTITY CASCADE`,
+    `TRUNCATE "LoginFailure","SeatDevice","StockMovement","StockLevel","MenuImage","Review","OrderItem","Order","WaiterCall","ItemOption","MenuItem","MenuCategory","Staff","Table","Branch","Restaurant" RESTART IDENTITY CASCADE`,
   );
   clearSession();
   defaultPhoneJar.clear();

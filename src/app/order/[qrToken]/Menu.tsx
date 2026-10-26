@@ -205,6 +205,7 @@ export function Menu({
                           {item.available ? kes(item.price) : <span className="font-serif text-[15px] italic text-ink/45">Sold out</span>}
                         </span>
                       </span>
+                      {item.available && item.left != null && <span className="mt-0.5 block text-[13px] font-medium text-amber-700">Only {item.left} left</span>}
                       {item.description && <span className={`mt-1 block max-w-[36ch] text-[13.5px] leading-5 ${item.available ? "text-ink/55" : "text-ink/35"}`}>{item.description}</span>}
                     </button>
                   </li>
@@ -307,7 +308,7 @@ function ItemSheet({ item, onClose, onAdd }: { item: PublicMenuItem; onClose: ()
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState("");
   const [selected, setSelected] = useState<Record<string, string>>(() =>
-    Object.fromEntries(item.options.map((o) => [o.name, defaultChoice(o.choices)])),
+    Object.fromEntries(item.options.map((o) => [o.name, defaultChoice(o.choices.filter((c) => !(o.name === item.stockOption && item.outChoices.includes(c))).length ? o.choices.filter((c) => !(o.name === item.stockOption && item.outChoices.includes(c))) : o.choices)])),
   );
 
   const unitPrice = item.price + item.options.reduce((sum, o) => sum + choiceSurcharge(selected[o.name] ?? ""), 0);
@@ -369,17 +370,20 @@ function ItemSheet({ item, onClose, onAdd }: { item: PublicMenuItem; onClose: ()
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label={opt.name}>
               {opt.choices.map((choice) => {
                 const on = selected[opt.name] === choice;
+                // A flavour/choice that has run out can't be picked.
+                const out = opt.name === item.stockOption && item.outChoices.includes(choice);
                 return (
                   <button
                     key={choice}
                     role="radio"
                     aria-checked={on}
+                    disabled={out}
                     onClick={() => setSelected((s) => ({ ...s, [opt.name]: choice }))}
                     className={`flex min-h-[46px] items-center justify-between gap-2 rounded-full border px-4 text-left text-[15px] transition-colors ${
-                      on ? "border-brand bg-brand font-medium text-white" : "border-black/10 bg-white text-ink/80 hover:bg-black/[0.03]"
+                      out ? "cursor-not-allowed border-black/5 bg-black/[0.03] text-ink/35" : on ? "border-brand bg-brand font-medium text-white" : "border-black/10 bg-white text-ink/80 hover:bg-black/[0.03]"
                     }`}
                   >
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{choice}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]"><span className={out ? "line-through" : ""}>{choice}</span>{out && <span className="ml-1.5 text-[13px]">sold out</span>}</span>
                     {on && <Icon as={Check} size={16} className="shrink-0 text-white" />}
                   </button>
                 );

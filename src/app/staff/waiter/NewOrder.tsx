@@ -8,7 +8,8 @@ import { BottomSheet } from "@/components/sheet";
 import { Icon, Spinner } from "@/components/ui";
 import { placeWaiterOrder } from "../actions";
 
-type MenuItem = { id: string; name: string; price: number; options: { name: string; choices: string[] }[] };
+type Stock = { option: string | null; counts: Record<string, number> };
+type MenuItem = { id: string; name: string; price: number; stock: Stock | null; options: { name: string; choices: string[] }[] };
 type Category = { id: string; name: string; items: MenuItem[] };
 type Line = { key: string; menuItemId: string; name: string; unitPrice: number; quantity: number; selectedOptions: Record<string, string>; notes: string };
 
@@ -16,6 +17,12 @@ export type NewOrderTable = { id: string; number: number; state: TableState };
 
 const MAX_QTY = 20;
 const lineKey = (id: string, options: Record<string, string>, notes: string) => `${id}|${JSON.stringify(options)}|${notes}`;
+/** How many of the item are left (the whole item, or the chosen flavour); null when it isn't counted. */
+const leftOf = (item: MenuItem, selected: Record<string, string> = {}): number | null => {
+  if (!item.stock) return null;
+  return item.stock.option ? (item.stock.counts[selected[item.stock.option] ?? ""] ?? null) : (item.stock.counts[""] ?? null);
+};
+const outEverywhere = (item: MenuItem) => !!item.stock && Object.values(item.stock.counts).every((n) => n <= 0);
 const priceWith = (item: MenuItem, selected: Record<string, string>) => item.price + item.options.reduce((sum, o) => sum + choiceSurcharge(selected[o.name] ?? ""), 0);
 
 /**
@@ -42,6 +49,7 @@ export function NewOrder({
   const [configuring, setConfiguring] = useState<MenuItem | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [short, setShort] = useState(false); // the last attempt failed because a counted item ran out: offer "Sell anyway"
   const [pending, start] = useTransition();
   // One id per order being built: a retried tap returns the same order instead of a second one.
   const requestId = useRef<string>(crypto.randomUUID());
@@ -72,6 +80,12 @@ export function NewOrder({
       .filter((c) => c.items.length > 0);
   }, [categories, active, q]);
 
+  // A different cart is a different question: forget the last error.
+  useEffect(() => {
+    setError(null);
+    setShort(false);
+  }, [cart]);
+
   const count = cart.reduce((n, l) => n + l.quantity, 0);
   const total = cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const table = tables.find((t) => t.id === tableId);
@@ -88,16 +102,21 @@ export function NewOrder({
     setCart((c) => c.flatMap((l) => (l.key !== key ? [l] : l.quantity + by <= 0 ? [] : [{ ...l, quantity: Math.min(MAX_QTY, l.quantity + by) }])));
   const setNote = (key: string, notes: string) => setCart((c) => c.map((l) => (l.key === key ? { ...l, notes: notes.slice(0, 200) } : l)));
 
-  const place = () => {
+  const place = (sellAnyway = false) => {
     if (!table) return setError("Pick the table first.");
     setError(null);
+    setShort(false);
     start(async () => {
       const res = await placeWaiterOrder(
         table.id,
         cart.map((l) => ({ menuItemId: l.menuItemId, quantity: l.quantity, selectedOptions: l.selectedOptions, notes: l.notes.trim() || undefined })),
         requestId.current,
+        sellAnyway,
       );
-      if (!res.ok) return setError(res.error);
+      if (!res.ok) {
+        setShort(!!res.stock);
+        return setError(res.error);
+      }
       onPlaced(`Order placed for table ${table.number}`);
       onClose();
     });
@@ -182,6 +201,7 @@ export function NewOrder({
                         <span className="block font-medium leading-snug">{item.name}</span>
                         <span className="num text-sm text-ink/55">
                           {kes(item.price)}
+                          {item.stock && (outEverywhere(item) ? <span className="ml-2 font-medium text-red-700">· out of stock</span> : !item.stock.option && <span className={`ml-2 font-medium ${(leftOf(item) ?? 0) <= 3 ? "text-amber-700" : "text-ink/45"}`}>· {leftOf(item)} left</span>)}
                           {!plain && <span className="ml-2 text-ink/40">· {item.options.map((o) => o.name).join(", ")}</span>}
                         </span>
                       </button>
@@ -241,7 +261,12 @@ export function NewOrder({
           footer={
             <div className="space-y-2">
               {error && <p className="rounded-lg bg-red-600/10 p-2.5 text-sm text-red-700">{error}</p>}
-              <button className="btn-primary w-full" disabled={pending || count === 0 || !table} onClick={place}>
+              {short && (
+                <button className="btn-ghost w-full" disabled={pending} onClick={() => place(true)}>
+                  Sell anyway: the stock count will go below zero
+                </button>
+              )}
+              <button className="btn-primary w-full" disabled={pending || count === 0 || !table} onClick={() => place()}>
                 {pending ? <Spinner /> : table ? `Place order for table ${table.number} · ${kes(total)}` : "Pick a table first"}
               </button>
             </div>
@@ -323,6 +348,9 @@ function ItemSheet({ item, onClose, onAdd }: { item: MenuItem; onClose: () => vo
                   className={`min-h-[44px] rounded-xl border px-3 py-2 text-sm transition ${selected[o.name] === c ? "border-brand bg-brand text-white" : "border-black/10 bg-white hover:bg-brand/5"}`}
                 >
                   {c}
+                  {item.stock?.option === o.name && item.stock.counts[c] !== undefined && (
+                    <span className={`block text-xs ${selected[o.name] === c ? "text-white/80" : item.stock.counts[c] <= 0 ? "text-red-700" : "text-ink/45"}`}>{item.stock.counts[c] <= 0 ? "out" : `${item.stock.counts[c]} left`}</span>
+                  )}
                 </button>
               ))}
             </div>

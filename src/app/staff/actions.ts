@@ -8,9 +8,14 @@ import { AuthError, clearStaffSession, requireStaff, setStaffSession } from "@/l
 import { hashPin, isValidPin } from "@/lib/pin";
 import { TRANSITIONS } from "@/lib/orders";
 import { newSeatingId, pruneOldDevices } from "@/lib/seating";
+import { revalidateTag } from "next/cache";
+import { MENU_TAG } from "@/lib/public";
+import { changeStock, returnStock, StockError, takeStock } from "@/lib/stock";
 import { buildOrderLines, cartError, type CartLine } from "@/lib/orderLines";
 
 type Result = { ok: true } | { ok: false; error: string };
+/** A waiter order can also fail because a counted item ran out: the screen then offers "Sell anyway". */
+export type OrderResult = { ok: true } | { ok: false; error: string; stock?: boolean };
 
 // PIN guessing throttle, stored in the database so it holds across restarts and serverless instances.
 // `x-forwarded-for` is client-controlled unless a trusted proxy overwrites it, so a per-address limit
@@ -99,8 +104,10 @@ const MAX_OPEN_ORDERS_PER_TABLE = 10;
  * order for the table (same prices, same steps, same payment), marked with the waiter's name. A free table is seated by
  * this order, so the waiter does not need to claim it first. `requestId` makes a retried tap return the same order.
  */
-export async function placeWaiterOrder(tableId: string, cart: CartLine[], requestId?: string): Promise<Result> {
-  return run(async () => {
+export async function placeWaiterOrder(tableId: string, cart: CartLine[], requestId?: string, sellAnyway?: boolean): Promise<OrderResult> {
+  let outOfStock = false;
+  let stockMatters = false;
+  const res = await run(async () => {
     const staff = await requireStaff("WAITER");
     const invalid = cartError(cart);
     if (invalid) throw new ActionError(invalid);
@@ -125,17 +132,24 @@ export async function placeWaiterOrder(tableId: string, cart: CartLine[], reques
         if ((await tx.order.count({ where: { tableId: table.id, closedAt: null } })) >= MAX_OPEN_ORDERS_PER_TABLE) {
           throw new ActionError("This table has a lot of orders in progress. Finish or clear some first.");
         }
-        await tx.order.create({
+        const created = await tx.order.create({
           data: { tableId: table.id, seatingId, requestId: reqId, placedByName: staff.name, total: built.total, items: { createMany: { data: built.lines } } },
         });
+        stockMatters = await takeStock(tx, built.lines, created.id, { staffName: staff.name, allowOversell: sellAnyway === true });
       });
     } catch (e) {
+      if (e instanceof StockError) {
+        outOfStock = true;
+        throw new ActionError(e.message);
+      }
       // An item was deleted from the menu between reading it and saving the order.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003") throw new ActionError("An item in this order is no longer on the menu. Please check it.");
       throw e;
     }
     if (openedSeating) await pruneOldDevices(table.id, openedSeating);
+    if (stockMatters) revalidateTag(MENU_TAG);
   });
+  return res.ok ? res : { ...res, stock: outOfStock };
 }
 
 export async function clearTable(tableId: string): Promise<Result> {
@@ -227,12 +241,42 @@ export async function printAndRelease(orderId: string): Promise<Result> {
  * or the waiter can clear it.
  */
 export async function cancelOrder(orderId: string): Promise<Result> {
-  return run(async () => {
+  let stockMatters = false;
+  const res = await run(async () => {
     const staff = await requireStaff("WAITER");
-    const res = await prisma.order.updateMany({
-      where: { id: orderId, closedAt: null, status: { notIn: ["PAID", "CANCELLED"] }, table: { branchId: staff.branchId } },
-      data: { status: "CANCELLED", closedAt: new Date(), voidedAt: new Date(), voidedBy: staff.name, voidReason: "Cancelled by waiter" },
+    await prisma.$transaction(async (tx) => {
+      const where = { id: orderId, closedAt: null, status: { notIn: ["PAID", "CANCELLED"] as OrderStatus[] }, table: { branchId: staff.branchId } };
+      const before = await tx.order.findFirst({ where, select: { status: true } });
+      const done = await tx.order.updateMany({
+        where,
+        data: { status: "CANCELLED", closedAt: new Date(), voidedAt: new Date(), voidedBy: staff.name, voidReason: "Cancelled by waiter" },
+      });
+      if (done.count === 0) throw new ActionError("This order can't be cancelled (already paid, cancelled or cleared).");
+      // Cancelled before it was served: the items are still there, so they go back on the shelf count.
+      if (before && ["PLACED", "PREPARING", "READY"].includes(before.status)) stockMatters = await returnStock(tx, orderId, staff.name);
     });
-    if (res.count === 0) throw new ActionError("This order can't be cancelled (already paid, cancelled or cleared).");
   });
+  if (stockMatters) revalidateTag(MENU_TAG);
+  return res;
+}
+
+/** A waiter writes off something that was dropped, spoiled or given away. Only ever takes stock off. */
+export async function recordWaste(levelId: string, qty: number, note?: string): Promise<Result> {
+  let matters = false;
+  const res = await run(async () => {
+    const staff = await requireStaff("WAITER");
+    const n = Math.floor(Number(qty));
+    if (!(n >= 1 && n <= 1000)) throw new ActionError("Enter how many were wasted (1 or more).");
+    const level = await prisma.stockLevel.findFirst({ where: { id: levelId, menuItem: { category: { restaurant: { branches: { some: { id: staff.branchId } } } } } } });
+    if (!level) throw new ActionError("That item is not counted.");
+    try {
+      await prisma.$transaction((tx) => changeStock(tx, levelId, { mode: "waste", qty: n, note, staffName: staff.name }));
+    } catch (e) {
+      if (e instanceof StockError) throw new ActionError(e.message);
+      throw e;
+    }
+    matters = true;
+  });
+  if (matters) revalidateTag(MENU_TAG);
+  return res;
 }

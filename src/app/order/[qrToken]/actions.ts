@@ -1,7 +1,10 @@
 "use server";
 
+import { revalidateTag } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { MENU_TAG } from "@/lib/public";
+import { StockError, takeStock } from "@/lib/stock";
 import { buildOrderLines, cartError, type CartLine } from "@/lib/orderLines";
 import { deviceFor, inCurrentSeating, joinSeating, newSeatingId, pruneOldDevices, readDeviceToken, REVIEW_WINDOW_MS, seatPhone, setDeviceToken, type JoinResult } from "@/lib/seating";
 
@@ -36,6 +39,7 @@ export async function placeOrder(qrToken: string, cart: CartLine[], requestId?: 
   if (!built.ok) return built;
   const { lines, total } = built;
 
+  let stockMatters = false;
   let newToken: string | null = null;
   let openedSeating: string | null = null;
   try {
@@ -62,15 +66,19 @@ export async function placeOrder(qrToken: string, cart: CartLine[], requestId?: 
       if ((await tx.order.count({ where: { tableId: table.id, closedAt: null } })) >= MAX_OPEN_ORDERS_PER_TABLE) {
         throw new OrderError("This table has a lot of orders in progress — please ask a waiter.");
       }
-      return tx.order.create({
+      const created = await tx.order.create({
         data: { tableId: table.id, seatingId, requestId: reqId, total, items: { createMany: { data: lines } } },
       });
+      // Counted items (croissants, donuts…) come off the shelf count in the same step; if one has run out the order is not placed.
+      stockMatters = await takeStock(tx, lines, created.id);
+      return created;
     });
+    if (stockMatters) revalidateTag(MENU_TAG); // the guest menu shows "Only 2 left" / "Sold out" straight away
     if (newToken) setDeviceToken(qrToken, newToken);
     if (openedSeating) await pruneOldDevices(table.id, openedSeating);
     return { ok: true, orderId: order.id };
   } catch (e) {
-    if (e instanceof OrderError) return { ok: false, error: e.message };
+    if (e instanceof OrderError || e instanceof StockError) return { ok: false, error: e.message };
     // An item was deleted from the menu between reading it and saving the order.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003") {
       return { ok: false, error: "Sorry, an item in your order is no longer available. Please check your cart." };

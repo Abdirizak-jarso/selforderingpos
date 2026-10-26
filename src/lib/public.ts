@@ -3,6 +3,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { prisma } from "./db";
 import { findDevice, REVIEW_WINDOW_MS } from "./seating";
+import { leftNotice } from "./stock";
 import type { PaymentInfo } from "./payment";
 import { menuDescription } from "./menuDescriptions";
 import { menuImageUrl } from "../../prisma/menu-images";
@@ -145,6 +146,15 @@ export async function getGuestReviews(restaurantId: string): Promise<GuestReview
   };
 }
 
+type Counted = { trackStock: boolean; stockOption: string | null; stock: { variant: string; qty: number; lowAt: number }[] };
+/** Counted, with at least one count set up, and every count at zero or below. */
+const soldOut = (i: Counted) => i.trackStock && i.stock.length > 0 && i.stock.every((l) => l.qty <= 0);
+const leftOf = (i: Counted): number | null => {
+  if (!i.trackStock || i.stockOption) return null;
+  const l = i.stock.find((x) => x.variant === "");
+  return l && l.qty > 0 && l.qty <= leftNotice(l.lowAt) ? l.qty : null;
+};
+
 async function loadTableWithMenu(qrToken: string) {
   const table = await prisma.table.findUnique({
     where: { qrToken },
@@ -158,7 +168,7 @@ async function loadTableWithMenu(qrToken: string) {
                 include: {
                   items: {
                     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-                    include: { options: { orderBy: { sortOrder: "asc" } } },
+                    include: { options: { orderBy: { sortOrder: "asc" } }, stock: true },
                   },
                 },
               },
@@ -197,7 +207,12 @@ async function loadTableWithMenu(qrToken: string) {
           // never back-filled (db:descriptions / db:images) still shows them. Admin edits always win.
           description: i.description?.trim() || menuDescription(c.name, i.name) || null,
           imageUrl: i.imageUrl || menuImageUrl(c.name, i.name) || null,
-          available: i.available,
+          // A counted item with nothing left is sold out until it is restocked; the admin's own switch still wins.
+          available: i.available && !soldOut(i),
+          // "Only N left" for a single-count item running low, and the flavours/choices that have run out for a per-choice one.
+          left: leftOf(i),
+          outChoices: i.trackStock && i.stockOption ? i.stock.filter((l) => l.variant && l.qty <= 0).map((l) => l.variant) : [],
+          stockOption: i.trackStock ? i.stockOption : null,
           options: i.options.map((o) => ({ id: o.id, name: o.name, choices: o.choices })),
         })),
       })),

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { Ban, ChartColumn, QrCode, Settings, Star, TrendingUp, UtensilsCrossed, Users } from "lucide-react";
+import { Ban, ChartColumn, Package, QrCode, Settings, Star, TrendingUp, UtensilsCrossed, Users } from "lucide-react";
 import { Icon, Spinner } from "@/components/ui";
 import type { FormState } from "./actions";
 
@@ -118,6 +118,7 @@ const TABS = [
   { href: "/staff/admin", label: "Today's sales", icon: TrendingUp },
   { href: "/staff/admin/analytics", label: "Analytics", icon: ChartColumn },
   { href: "/staff/admin/menu", label: "Menu", icon: UtensilsCrossed },
+  { href: "/staff/admin/inventory", label: "Inventory", icon: Package },
   { href: "/staff/admin/tables", label: "Tables & QR", icon: QrCode },
   { href: "/staff/admin/voids", label: "Voids", icon: Ban },
   { href: "/staff/admin/reviews", label: "Reviews", icon: Star },

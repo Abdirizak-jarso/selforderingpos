@@ -13,6 +13,7 @@ import { ActionButton, AlertBanner, SoundButton, Toast, useSoundToggle, useWakeL
 import { Icon } from "@/components/ui";
 import { BoardSkeleton } from "@/components/skeleton";
 import { NewOrder } from "./NewOrder";
+import { StockBar } from "./StockBar";
 import { advanceOrder, cancelOrder, claimTable, clearTable, confirmPayment, printAndRelease } from "../actions";
 
 type WaiterOrder = {
@@ -107,6 +108,8 @@ export function WaiterBoard() {
           <SoundButton {...sound} />
         </div>
       </div>
+
+      <StockBar onToast={setToast} />
 
       {(newOrders.length > 0 || ready.length > 0 || paying.length > 0) && (
         <section className="mb-6 space-y-2" aria-live="polite">

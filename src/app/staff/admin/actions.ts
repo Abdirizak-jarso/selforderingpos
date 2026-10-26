@@ -8,6 +8,7 @@ import { AuthError, requireStaff } from "@/lib/auth";
 import { hashPin, isValidPin } from "@/lib/pin";
 import { SUGAR_ICE_OPTIONS } from "@/lib/menu";
 import { MENU_TAG } from "@/lib/public";
+import { changeStock, returnStock, StockError } from "@/lib/stock";
 import { VOID_REASONS } from "@/lib/orders";
 
 export type FormState = { ok: boolean; message: string } | null;
@@ -373,16 +374,100 @@ export async function voidOrder(orderId: string, reason: string): Promise<FormSt
     const { staff, branchId } = await admin();
     if (!(VOID_REASONS as readonly string[]).includes(reason)) throw new FormError("Choose a reason.");
     const now = new Date();
-    const res = await prisma.order.updateMany({
-      where: {
-        id: orderId,
-        table: { branchId },
-        // Open orders, or a paid one (even if its table was already cleared): sales only count status PAID.
-        OR: [{ closedAt: null, status: { not: "CANCELLED" } }, { status: "PAID" }],
-      },
-      data: { status: "CANCELLED", closedAt: now, voidedAt: now, voidedBy: staff.name, voidReason: reason },
+    await prisma.$transaction(async (tx) => {
+      const res = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          table: { branchId },
+          // Open orders, or a paid one (even if its table was already cleared): sales only count status PAID.
+          OR: [{ closedAt: null, status: { not: "CANCELLED" } }, { status: "PAID" }],
+        },
+        data: { status: "CANCELLED", closedAt: now, voidedAt: now, voidedBy: staff.name, voidReason: reason },
+      });
+      if (res.count === 0) throw new FormError("This order can't be voided (already voided or cleared).");
+      // A mistake or a changed mind never used the items, so they go back on the count. A guest who left without paying did.
+      if (STOCK_RETURNED_FOR.includes(reason)) await returnStock(tx, orderId, staff.name);
     });
-    if (res.count === 0) throw new FormError("This order can't be voided (already voided or cleared).");
     return "Order voided";
+  });
+}
+
+/** Void reasons where the items were never used, so counted items return to the shelf count. */
+const STOCK_RETURNED_FOR: string[] = [VOID_REASONS[1], VOID_REASONS[2], VOID_REASONS[3]];
+
+// ---------- Inventory ----------
+
+const intField = (fd: FormData, key: string, label: string, min: number, max: number): number => {
+  const raw = str(fd, key);
+  if (!/^-?\d+$/.test(raw)) throw new FormError(`${label} must be a whole number.`);
+  const n = Number(raw);
+  if (n < min || n > max) throw new FormError(`${label} must be between ${min} and ${max}.`);
+  return n;
+};
+
+/** Start counting an item: one number for the whole item, or one per choice of an option (e.g. each donut flavour). */
+export async function startTracking(_: FormState, fd: FormData): Promise<FormState> {
+  return handle("/staff/admin/inventory", async () => {
+    const { staff, restaurantId } = await admin();
+    const item = await prisma.menuItem.findFirst({ where: { id: str(fd, "itemId"), category: { restaurantId } }, include: { options: true, stock: true } });
+    if (!item) throw new FormError("Choose an item to count.");
+    if (item.trackStock) throw new FormError(`${item.name} is already counted.`);
+    const qty = intField(fd, "qty", "Starting count", 0, 100000);
+    const lowAt = intField(fd, "lowAt", "Low at", 0, 100000);
+    const by = str(fd, "by");
+    const option = by ? item.options.find((o) => o.name === by) : null;
+    if (by && !option) throw new FormError("That option isn't on this item.");
+    const variants = option ? option.choices : [""];
+    await prisma.$transaction(async (tx) => {
+      await tx.menuItem.update({ where: { id: item.id }, data: { trackStock: true, stockOption: option?.name ?? null } });
+      for (const variant of variants) {
+        await tx.stockLevel.upsert({ where: { menuItemId_variant: { menuItemId: item.id, variant } }, create: { menuItemId: item.id, variant, qty, lowAt }, update: { qty, lowAt } });
+        await tx.stockMovement.create({ data: { menuItemId: item.id, itemName: item.name, variant, delta: qty, qtyAfter: qty, reason: "COUNT", note: "Starting count", staffName: staff.name } });
+      }
+    });
+    return `Now counting ${item.name}.`;
+  });
+}
+
+/** Restock, write off waste, or set the count to what was counted; optionally change the low-stock number. */
+export async function adjustStock(_: FormState, fd: FormData): Promise<FormState> {
+  return handle("/staff/admin/inventory", async () => {
+    const { staff, restaurantId } = await admin();
+    const level = await prisma.stockLevel.findFirst({ where: { id: str(fd, "levelId"), menuItem: { category: { restaurantId } } } });
+    if (!level) throw new FormError("Item not found.");
+    const lowRaw = str(fd, "lowAt");
+    const lowAt = lowRaw === "" ? level.lowAt : intField(fd, "lowAt", "Low at", 0, 100000);
+    const mode = str(fd, "mode");
+    const qtyRaw = str(fd, "qty");
+    if (qtyRaw === "") {
+      if (lowAt === level.lowAt) throw new FormError("Enter a number.");
+      await prisma.stockLevel.update({ where: { id: level.id }, data: { lowAt } });
+      return "Low-stock number saved.";
+    }
+    if (mode !== "restock" && mode !== "waste" && mode !== "count") throw new FormError("Choose what to do.");
+    const qty = intField(fd, "qty", "Quantity", mode === "count" ? 0 : 1, 100000);
+    try {
+      await prisma.$transaction(async (tx) => {
+        if (lowAt !== level.lowAt) await tx.stockLevel.update({ where: { id: level.id }, data: { lowAt } });
+        await changeStock(tx, level.id, { mode, qty, note: str(fd, "note"), staffName: staff.name });
+      });
+    } catch (e) {
+      if (e instanceof StockError) throw new FormError(e.message);
+      throw e;
+    }
+    return mode === "restock" ? "Restocked." : mode === "waste" ? "Waste recorded." : "Count saved.";
+  });
+}
+
+/** Stop counting an item. Its history stays in the log; the item goes back to being sold without a limit. */
+export async function stopTracking(itemId: string): Promise<FormState> {
+  return handle("/staff/admin/inventory", async () => {
+    const { restaurantId } = await admin();
+    const item = await ownItem(itemId, restaurantId);
+    await prisma.$transaction([
+      prisma.stockLevel.deleteMany({ where: { menuItemId: item.id } }),
+      prisma.menuItem.update({ where: { id: item.id }, data: { trackStock: false, stockOption: null } }),
+    ]);
+    return `${item.name} is no longer counted.`;
   });
 }
