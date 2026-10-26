@@ -151,6 +151,10 @@ model StockLevel {
   qty        Int
   // Flagged as low at or below this number (0 = only flagged when it runs out).
   lowAt      Int      @default(0)
+  // "Order up to": when the item is low, the shopping list suggests ordering enough to reach this (0 = not set).
+  targetQty  Int      @default(0)
+  // What one costs the café (whole KES), averaged over deliveries that came with a cost. Null until a cost is entered.
+  unitCost   Int?
 
   @@unique([menuItemId, variant])
 }
@@ -166,6 +170,9 @@ model StockMovement {
   qtyAfter   Int
   reason     StockReason
   note       String?
+  // For a delivery: who supplied it and what one cost.
+  supplier   String?
+  unitCost   Int?
   orderId    String?
   staffName  String?
   createdAt  DateTime    @default(now())

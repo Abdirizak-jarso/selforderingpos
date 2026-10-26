@@ -414,6 +414,8 @@ export async function startTracking(_: FormState, fd: FormData): Promise<FormSta
     if (item.trackStock) throw new FormError(`${item.name} is already counted.`);
     const qty = intField(fd, "qty", "Starting count", 0, 100000);
     const lowAt = intField(fd, "lowAt", "Low at", 0, 100000);
+    const targetQty = str(fd, "targetQty") === "" ? 0 : intField(fd, "targetQty", "Order up to", 0, 100000);
+    if (targetQty > 0 && targetQty <= lowAt) throw new FormError("“Order up to” must be higher than “Low at”.");
     const by = str(fd, "by");
     const option = by ? item.options.find((o) => o.name === by) : null;
     if (by && !option) throw new FormError("That option isn't on this item.");
@@ -421,7 +423,7 @@ export async function startTracking(_: FormState, fd: FormData): Promise<FormSta
     await prisma.$transaction(async (tx) => {
       await tx.menuItem.update({ where: { id: item.id }, data: { trackStock: true, stockOption: option?.name ?? null } });
       for (const variant of variants) {
-        await tx.stockLevel.upsert({ where: { menuItemId_variant: { menuItemId: item.id, variant } }, create: { menuItemId: item.id, variant, qty, lowAt }, update: { qty, lowAt } });
+        await tx.stockLevel.upsert({ where: { menuItemId_variant: { menuItemId: item.id, variant } }, create: { menuItemId: item.id, variant, qty, lowAt, targetQty }, update: { qty, lowAt, targetQty } });
         await tx.stockMovement.create({ data: { menuItemId: item.id, itemName: item.name, variant, delta: qty, qtyAfter: qty, reason: "COUNT", note: "Starting count", staffName: staff.name } });
       }
     });
@@ -429,26 +431,27 @@ export async function startTracking(_: FormState, fd: FormData): Promise<FormSta
   });
 }
 
-/** Restock, write off waste, or set the count to what was counted; optionally change the low-stock number. */
+/** Restock, write off waste, or set the count to what was counted; optionally change the low-stock and "order up to" numbers. */
 export async function adjustStock(_: FormState, fd: FormData): Promise<FormState> {
   return handle("/staff/admin/inventory", async () => {
     const { staff, restaurantId } = await admin();
     const level = await prisma.stockLevel.findFirst({ where: { id: str(fd, "levelId"), menuItem: { category: { restaurantId } } } });
     if (!level) throw new FormError("Item not found.");
-    const lowRaw = str(fd, "lowAt");
-    const lowAt = lowRaw === "" ? level.lowAt : intField(fd, "lowAt", "Low at", 0, 100000);
+    const lowAt = str(fd, "lowAt") === "" ? level.lowAt : intField(fd, "lowAt", "Low at", 0, 100000);
+    const targetQty = str(fd, "targetQty") === "" ? level.targetQty : intField(fd, "targetQty", "Order up to", 0, 100000);
+    if (targetQty > 0 && targetQty <= lowAt) throw new FormError("“Order up to” must be higher than “Low at”.");
+    const levels = lowAt !== level.lowAt || targetQty !== level.targetQty ? { lowAt, targetQty } : null;
     const mode = str(fd, "mode");
-    const qtyRaw = str(fd, "qty");
-    if (qtyRaw === "") {
-      if (lowAt === level.lowAt) throw new FormError("Enter a number.");
-      await prisma.stockLevel.update({ where: { id: level.id }, data: { lowAt } });
-      return "Low-stock number saved.";
+    if (str(fd, "qty") === "") {
+      if (!levels) throw new FormError("Enter a number.");
+      await prisma.stockLevel.update({ where: { id: level.id }, data: levels });
+      return "Saved.";
     }
     if (mode !== "restock" && mode !== "waste" && mode !== "count") throw new FormError("Choose what to do.");
     const qty = intField(fd, "qty", "Quantity", mode === "count" ? 0 : 1, 100000);
     try {
       await prisma.$transaction(async (tx) => {
-        if (lowAt !== level.lowAt) await tx.stockLevel.update({ where: { id: level.id }, data: { lowAt } });
+        if (levels) await tx.stockLevel.update({ where: { id: level.id }, data: levels });
         await changeStock(tx, level.id, { mode, qty, note: str(fd, "note"), staffName: staff.name });
       });
     } catch (e) {
@@ -456,6 +459,20 @@ export async function adjustStock(_: FormState, fd: FormData): Promise<FormState
       throw e;
     }
     return mode === "restock" ? "Restocked." : mode === "waste" ? "Waste recorded." : "Count saved.";
+  });
+}
+
+/** A delivery arrived: add it to the count, with who supplied it and what one cost, so the cost average and stock value stay right. */
+export async function receiveDelivery(_: FormState, fd: FormData): Promise<FormState> {
+  return handle("/staff/admin/inventory", async () => {
+    const { staff, restaurantId } = await admin();
+    const level = await prisma.stockLevel.findFirst({ where: { id: str(fd, "levelId"), menuItem: { category: { restaurantId } } }, include: { menuItem: { select: { name: true } } } });
+    if (!level) throw new FormError("Choose the item that arrived.");
+    const qty = intField(fd, "qty", "Quantity", 1, 100000);
+    const unitCost = str(fd, "unitCost") === "" ? null : intField(fd, "unitCost", "Cost per unit", 0, 1_000_000);
+    const supplier = str(fd, "supplier").slice(0, 60);
+    await prisma.$transaction((tx) => changeStock(tx, level.id, { mode: "restock", qty, unitCost, supplier, note: str(fd, "note"), staffName: staff.name }));
+    return `${qty} × ${level.variant ? `${level.menuItem.name} · ${level.variant}` : level.menuItem.name} received.`;
   });
 }
 

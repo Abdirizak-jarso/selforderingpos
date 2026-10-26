@@ -112,7 +112,35 @@ export async function returnStock(tx: Tx, orderId: string, staffName: string | n
   return matters;
 }
 
-export type StockChange = { mode: "restock" | "waste" | "count"; qty: number; note?: string | null; staffName: string | null };
+export type StockChange = {
+  mode: "restock" | "waste" | "count";
+  qty: number;
+  note?: string | null;
+  staffName: string | null;
+  /** A delivery only: what one cost (whole KES) and who supplied it. */
+  unitCost?: number | null;
+  supplier?: string | null;
+};
+
+/** The count has hit the level where it should be reordered (low, or out). */
+export const isLowLevel = (l: { qty: number; lowAt: number }) => l.qty <= 0 || l.qty <= l.lowAt;
+
+/**
+ * How many to order to get back up to the "order up to" number, for a level that is low.
+ * Null when it isn't low, or when no "order up to" number is set (the page then asks for one).
+ */
+export function reorderQty(l: { qty: number; lowAt: number; targetQty: number }): number | null {
+  if (!isLowLevel(l) || l.targetQty <= 0) return null;
+  const need = l.targetQty - Math.max(l.qty, 0);
+  return need > 0 ? need : null;
+}
+
+/** Average cost after a delivery: what is on hand (never below zero) at the old cost, plus the new units at the new cost. */
+export function averageCost(haveQty: number, haveCost: number | null, addQty: number, addCost: number): number {
+  const have = Math.max(haveQty, 0);
+  if (haveCost == null || have === 0) return addCost;
+  return Math.round((have * haveCost + addQty * addCost) / (have + addQty));
+}
 
 const REASON: Record<StockChange["mode"], StockReason> = { restock: "RESTOCK", waste: "WASTE", count: "COUNT" };
 
@@ -122,7 +150,11 @@ export async function changeStock(tx: Tx, levelId: string, change: StockChange):
   if (!locked) throw new StockError("That item is no longer counted.");
   const level = await tx.stockLevel.findUniqueOrThrow({ where: { id: levelId }, include: { menuItem: { select: { id: true, name: true } } } });
   const next = change.mode === "restock" ? locked.qty + change.qty : change.mode === "waste" ? locked.qty - change.qty : change.qty;
-  await tx.stockLevel.update({ where: { id: levelId }, data: { qty: next } });
+  const delivery = change.mode === "restock" && change.unitCost != null;
+  await tx.stockLevel.update({
+    where: { id: levelId },
+    data: { qty: next, ...(delivery ? { unitCost: averageCost(locked.qty, level.unitCost, change.qty, change.unitCost!) } : {}) },
+  });
   await tx.stockMovement.create({
     data: {
       menuItemId: level.menuItem.id,
@@ -132,6 +164,8 @@ export async function changeStock(tx: Tx, levelId: string, change: StockChange):
       qtyAfter: next,
       reason: REASON[change.mode],
       note: change.note?.trim().slice(0, 200) || null,
+      supplier: change.mode === "restock" ? change.supplier?.trim().slice(0, 60) || null : null,
+      unitCost: delivery ? change.unitCost! : null,
       staffName: change.staffName,
     },
   });

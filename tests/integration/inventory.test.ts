@@ -7,6 +7,7 @@ import { cancelOrder, placeWaiterOrder, recordWaste } from "@/app/staff/actions"
 import * as admin from "@/app/staff/admin/actions";
 import { getTableWithMenu } from "@/lib/public";
 import { VOID_REASONS } from "@/lib/orders";
+import { averageCost, reorderQty } from "@/lib/stock";
 
 const fd = (o: Record<string, string | number>) => {
   const f = new FormData();
@@ -205,5 +206,71 @@ describe("inventory: admin screen actions", () => {
     expect((await admin.startTracking(null, fd({ itemId: w.menu.espresso.id, by: "", qty: 5, lowAt: 0 })))?.ok).toBe(false);
     expect((await admin.stopTracking(croissant.id))?.ok).toBe(false);
     expect(await qtyOf(croissant.id)).toBe(5);
+  });
+});
+
+describe("inventory: deliveries, costs and the shopping list", () => {
+  const levelOf = (id: string, variant = "") => db.stockLevel.findUniqueOrThrow({ where: { menuItemId_variant: { menuItemId: id, variant } } });
+
+  it("a delivery adds to the count, remembers supplier and cost, and keeps an average cost", async () => {
+    await signInAs(w.staff.admin.id);
+    const level = await levelOf(croissant.id); // 5 on hand, no cost yet
+    expect((await admin.receiveDelivery(null, fd({ levelId: level.id, qty: 5, unitCost: 100, supplier: "Mama Bakes", note: "invoice 12" })))?.ok).toBe(true);
+    expect(await levelOf(croissant.id)).toMatchObject({ qty: 10, unitCost: 100 }); // first cost: taken as is
+    expect((await admin.receiveDelivery(null, fd({ levelId: level.id, qty: 10, unitCost: 130, supplier: "Mama Bakes" })))?.ok).toBe(true);
+    expect(await levelOf(croissant.id)).toMatchObject({ qty: 20, unitCost: 115 }); // (10×100 + 10×130) / 20
+    const m = await db.stockMovement.findFirstOrThrow({ where: { reason: "RESTOCK" }, orderBy: { createdAt: "asc" } });
+    expect(m).toMatchObject({ delta: 5, qtyAfter: 10, unitCost: 100, supplier: "Mama Bakes", note: "invoice 12", staffName: "Admin" });
+  });
+
+  it("a delivery without a cost changes the count but not the cost; bad numbers are refused", async () => {
+    await signInAs(w.staff.admin.id);
+    const level = await levelOf(croissant.id);
+    await admin.receiveDelivery(null, fd({ levelId: level.id, qty: 5, unitCost: 100 }));
+    expect((await admin.receiveDelivery(null, fd({ levelId: level.id, qty: 3, unitCost: "" })))?.ok).toBe(true);
+    expect(await levelOf(croissant.id)).toMatchObject({ qty: 13, unitCost: 100 });
+    for (const bad of [{ qty: 0 }, { qty: -2 }, { qty: "x" }, { qty: 1, unitCost: -5 }, { qty: 1, unitCost: "1.5" }] as Record<string, string | number>[]) {
+      expect((await admin.receiveDelivery(null, fd({ levelId: level.id, ...bad })))?.ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect((await admin.receiveDelivery(null, fd({ levelId: "nope", qty: 1 })))?.ok).toBe(false);
+    expect((await levelOf(croissant.id)).qty).toBe(13);
+  });
+
+  it("only an admin can receive a delivery", async () => {
+    const level = await levelOf(croissant.id);
+    await signInAs(w.staff.waiter.id);
+    expect((await admin.receiveDelivery(null, fd({ levelId: level.id, qty: 5, unitCost: 100 })))?.ok).toBe(false);
+    expect((await levelOf(croissant.id)).qty).toBe(5);
+  });
+
+  it("the average ignores a negative count (an oversold item) and never divides by zero", () => {
+    expect(averageCost(-2, 100, 10, 150)).toBe(150);
+    expect(averageCost(0, 100, 10, 150)).toBe(150);
+    expect(averageCost(10, null, 10, 150)).toBe(150);
+    expect(averageCost(10, 100, 10, 130)).toBe(115);
+    expect(averageCost(3, 100, 1, 101)).toBe(100); // rounds to whole shillings
+  });
+
+  it("the shopping list: only low items, up to the 'order up to' number; nothing without one", () => {
+    expect(reorderQty({ qty: 2, lowAt: 3, targetQty: 12 })).toBe(10);
+    expect(reorderQty({ qty: 0, lowAt: 3, targetQty: 12 })).toBe(12);
+    expect(reorderQty({ qty: -4, lowAt: 3, targetQty: 12 })).toBe(12); // oversold: order a full set, not 16
+    expect(reorderQty({ qty: 0, lowAt: 0, targetQty: 6 })).toBe(6); // "low at 0" still flags an item that ran out
+    expect(reorderQty({ qty: 8, lowAt: 3, targetQty: 12 })).toBeNull(); // fine
+    expect(reorderQty({ qty: 2, lowAt: 3, targetQty: 0 })).toBeNull(); // no target set
+  });
+
+  it("'order up to' is saved with the low number, and must be higher than it", async () => {
+    await signInAs(w.staff.admin.id);
+    const level = await levelOf(croissant.id);
+    expect((await admin.adjustStock(null, fd({ levelId: level.id, mode: "restock", qty: "", lowAt: 3, targetQty: 12 })))?.ok).toBe(true);
+    expect(await levelOf(croissant.id)).toMatchObject({ lowAt: 3, targetQty: 12, qty: 5 });
+    expect((await admin.adjustStock(null, fd({ levelId: level.id, mode: "restock", qty: "", lowAt: 3, targetQty: 3 })))?.ok).toBe(false);
+    expect((await admin.adjustStock(null, fd({ levelId: level.id, mode: "restock", qty: "", lowAt: 20, targetQty: "" })))?.ok).toBe(false); // would pass the saved target
+    expect(await levelOf(croissant.id)).toMatchObject({ lowAt: 3, targetQty: 12 });
+    // when starting to count, too
+    expect((await admin.startTracking(null, fd({ itemId: w.menu.espresso.id, by: "", qty: 4, lowAt: 5, targetQty: 5 })))?.ok).toBe(false);
+    expect((await admin.startTracking(null, fd({ itemId: w.menu.espresso.id, by: "", qty: 4, lowAt: 2, targetQty: 10 })))?.ok).toBe(true);
+    expect(await levelOf(w.menu.espresso.id)).toMatchObject({ lowAt: 2, targetQty: 10 });
   });
 });

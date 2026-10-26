@@ -1,10 +1,12 @@
 import { prisma } from "@/lib/db";
 import { requireStaffPage } from "@/lib/auth";
-import { todayRange, TIMEZONE } from "@/lib/format";
+import { kes, todayRange, TIMEZONE } from "@/lib/format";
 import { PageHeader } from "@/components/ui";
 import { VOID_REASONS } from "@/lib/orders";
 import { ActionTap, AdminForm, SubmitButton } from "../ui";
-import { adjustStock, startTracking, stopTracking } from "../actions";
+import { isLowLevel, reorderQty } from "@/lib/stock";
+import { CopyList } from "./CopyList";
+import { adjustStock, receiveDelivery, startTracking, stopTracking } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ export default async function InventoryPage() {
   const staff = await requireStaffPage("ADMIN", "/staff/admin/inventory");
   const inRestaurant = { category: { restaurant: { branches: { some: { id: staff.branchId } } } } };
 
-  const [tracked, untracked, moves, today] = await Promise.all([
+  const [tracked, untracked, moves, today, lastSupplier, suppliers] = await Promise.all([
     prisma.menuItem.findMany({
       where: { ...inRestaurant, trackStock: true },
       orderBy: [{ category: { sortOrder: "asc" } }, { sortOrder: "asc" }],
@@ -29,10 +31,28 @@ export default async function InventoryPage() {
     }),
     prisma.stockMovement.findMany({ where: { menuItem: inRestaurant }, orderBy: { createdAt: "desc" }, take: 40 }),
     prisma.stockMovement.findMany({ where: { menuItem: inRestaurant, createdAt: { gte: todayRange().start } } }),
+    // The latest supplier of each counted line, to group the shopping list.
+    prisma.stockMovement.findMany({
+      where: { reason: "RESTOCK", supplier: { not: null }, menuItem: inRestaurant },
+      orderBy: { createdAt: "desc" },
+      distinct: ["menuItemId", "variant"],
+      select: { menuItemId: true, variant: true, supplier: true },
+    }),
+    prisma.stockMovement.findMany({ where: { supplier: { not: null }, menuItem: inRestaurant }, distinct: ["supplier"], orderBy: { supplier: "asc" }, select: { supplier: true }, take: 50 }),
   ]);
 
   const levels = tracked.flatMap((i) => i.stock.map((l) => ({ item: i, level: l })));
-  const low = levels.filter(({ level }) => level.qty <= level.lowAt || level.qty <= 0);
+  const nameOf = (item: { name: string }, level: { variant: string }) => (level.variant ? `${item.name} · ${level.variant}` : item.name);
+  const supplierOf = new Map(lastSupplier.map((m) => [m.menuItemId + "|" + m.variant, m.supplier!]));
+  // The shopping list: everything low, with how many to order to get back up to its "order up to" number, grouped by its usual supplier.
+  const low = levels.filter(({ level }) => isLowLevel(level)).map(({ item, level }) => ({ item, level, order: reorderQty(level), supplier: supplierOf.get(item.id + "|" + level.variant) ?? null }));
+  const groups = new Map<string, typeof low>();
+  for (const row of low) groups.set(row.supplier ?? "", [...(groups.get(row.supplier ?? "") ?? []), row]);
+  const listText = Array.from(groups.entries())
+    .map(([supplier, rows]) => [supplier || "Order", ...rows.map((r) => (r.order ? `- ${r.order} × ${nameOf(r.item, r.level)}` : `- ${nameOf(r.item, r.level)} (${r.level.qty <= 0 ? "out" : r.level.qty + " left"})`))].join("\n"))
+    .join("\n\n");
+  const stockValue = levels.reduce((sum, { level }) => sum + (level.unitCost != null ? Math.max(level.qty, 0) * level.unitCost : 0), 0);
+  const uncosted = levels.filter(({ level }) => level.unitCost == null).length;
   const optionNames = Array.from(new Set(untracked.flatMap((i) => i.options.map((o) => o.name)))).sort();
 
   // Today, per counted line: opening = closing minus everything that moved today.
@@ -57,16 +77,41 @@ export default async function InventoryPage() {
         description="Count the items you sell by the piece, like croissants, donuts and bottled water. Each sale takes one off, an item that runs out shows as sold out to guests, and every change is logged here. Drinks made to order don't need counting."
       />
 
+      {levels.length > 0 && (
+        <p className="mt-4 text-sm text-ink/60">
+          Stock value <b className="num text-ink">{kes(stockValue)}</b>
+          {uncosted > 0 && <span> · {uncosted} item{uncosted === 1 ? " has" : "s have"} no cost yet (enter one when a delivery arrives)</span>}
+        </p>
+      )}
+
       {low.length > 0 && (
-        <section className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4" aria-label="Low stock">
-          <h2 className="font-semibold text-amber-900">Running low</h2>
-          <ul className="mt-1 text-sm text-amber-900">
-            {low.map(({ item, level }) => (
-              <li key={level.id}>
-                {level.variant ? `${item.name} · ${level.variant}` : item.name}: <b className="num">{level.qty <= 0 ? "out" : `${level.qty} left`}</b>
-              </li>
+        <section className="mt-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4" aria-label="Shopping list">
+          <div className="flex items-center gap-2">
+            <h2 className="min-w-0 flex-1 font-semibold text-amber-900">To order</h2>
+            <CopyList text={listText} />
+          </div>
+          <div className="mt-2 space-y-3 text-sm text-amber-900">
+            {Array.from(groups.entries()).map(([supplier, rows]) => (
+              <div key={supplier || "none"}>
+                {groups.size > 1 || supplier ? <p className="font-medium">{supplier || "No supplier yet"}</p> : null}
+                <ul>
+                  {rows.map(({ item, level, order }) => (
+                    <li key={level.id}>
+                      {order ? (
+                        <>
+                          Order <b className="num">{order}</b> × {nameOf(item, level)} <span className="text-amber-800/70">({level.qty <= 0 ? "out" : `${level.qty} left`}, up to {level.targetQty})</span>
+                        </>
+                      ) : (
+                        <>
+                          {nameOf(item, level)}: <b className="num">{level.qty <= 0 ? "out" : `${level.qty} left`}</b> <span className="text-amber-800/70">· set an “Order up to” number below to get a quantity</span>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         </section>
       )}
 
@@ -79,7 +124,7 @@ export default async function InventoryPage() {
               <div className="min-w-0 flex-1">
                 <h3 className="font-semibold">{item.name}</h3>
                 <p className="t-small text-ink/50">
-                  {item.category.name}
+                  {item.category.name} · sells at {kes(item.price)}
                   {item.stockOption ? ` · counted separately for each ${item.stockOption}` : ""}
                 </p>
               </div>
@@ -98,6 +143,16 @@ export default async function InventoryPage() {
                       <span className={`num text-2xl font-semibold ${out ? "text-red-700" : isLow ? "text-amber-700" : ""}`}>{l.qty}</span>
                       <span className={`badge ${out ? "!bg-red-600/10 !text-red-700" : isLow ? "!bg-amber-500/15 !text-amber-800" : "!bg-green-600/10 !text-green-800"}`}>{out ? "Out" : isLow ? "Low" : "In stock"}</span>
                     </div>
+                    {l.unitCost != null && (
+                      <p className="t-small mt-0.5 text-ink/50">
+                        Cost <span className="num">{kes(l.unitCost)}</span> each · worth <span className="num">{kes(Math.max(l.qty, 0) * l.unitCost)}</span>
+                        {item.price > 0 && (
+                          <>
+                            {" "}· margin <span className="num">{Math.round(((item.price - l.unitCost) / item.price) * 100)}%</span>
+                          </>
+                        )}
+                      </p>
+                    )}
                     <AdminForm action={adjustStock} resetOnSuccess className="mt-2 flex flex-wrap items-end gap-2">
                       <input type="hidden" name="levelId" value={l.id} />
                       <label className="block">
@@ -114,6 +169,10 @@ export default async function InventoryPage() {
                         Low at
                         <input name="lowAt" inputMode="numeric" defaultValue={l.lowAt} className="input !h-11 w-16 text-sm" aria-label="Flag as low at" />
                       </label>
+                      <label className="flex items-center gap-1.5 text-sm text-ink/60">
+                        Order up to
+                        <input name="targetQty" inputMode="numeric" defaultValue={l.targetQty || ""} placeholder="–" className="input !h-11 w-16 text-sm" aria-label="Order up to" />
+                      </label>
                       <SubmitButton className="btn-primary btn-sm !h-11">Save</SubmitButton>
                     </AdminForm>
                   </li>
@@ -123,6 +182,50 @@ export default async function InventoryPage() {
           </article>
         ))}
       </div>
+
+      {levels.length > 0 && (
+        <>
+          <h2 className="t-h2 mt-10">Receive a delivery</h2>
+          <AdminForm action={receiveDelivery} resetOnSuccess className="card mt-3 flex flex-wrap items-end gap-3 p-4">
+            <label className="block min-w-[200px] flex-1">
+              <span className="label">What arrived</span>
+              <select name="levelId" className="input w-full" required defaultValue="">
+                <option value="" disabled>
+                  Choose an item…
+                </option>
+                {levels.map(({ item, level }) => (
+                  <option key={level.id} value={level.id}>
+                    {nameOf(item, level)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="label">How many</span>
+              <input name="qty" inputMode="numeric" required className="input w-24" />
+            </label>
+            <label className="block">
+              <span className="label">Cost each (KES)</span>
+              <input name="unitCost" inputMode="numeric" className="input w-28" placeholder="optional" />
+            </label>
+            <label className="block min-w-[160px]">
+              <span className="label">Supplier</span>
+              <input name="supplier" list="suppliers" maxLength={60} className="input w-full" placeholder="optional" />
+              <datalist id="suppliers">
+                {suppliers.map((m) => (
+                  <option key={m.supplier} value={m.supplier!} />
+                ))}
+              </datalist>
+            </label>
+            <label className="block min-w-[160px] flex-1">
+              <span className="label">Note</span>
+              <input name="note" maxLength={200} className="input w-full" placeholder="e.g. invoice number" />
+            </label>
+            <SubmitButton>Add delivery</SubmitButton>
+            <p className="t-small basis-full text-ink/50">The cost is averaged with what you already have, which gives each item’s cost, its margin and the stock value above.</p>
+          </AdminForm>
+        </>
+      )}
 
       <h2 className="t-h2 mt-10">Count another item</h2>
       <AdminForm action={startTracking} resetOnSuccess className="card mt-3 flex flex-wrap items-end gap-3 p-4">
@@ -157,6 +260,10 @@ export default async function InventoryPage() {
         <label className="block">
           <span className="label">Low at</span>
           <input name="lowAt" inputMode="numeric" defaultValue={3} className="input w-24" />
+        </label>
+        <label className="block">
+          <span className="label">Order up to</span>
+          <input name="targetQty" inputMode="numeric" className="input w-24" placeholder="optional" />
         </label>
         <SubmitButton>Start counting</SubmitButton>
         <p className="t-small basis-full text-ink/50">
@@ -220,7 +327,7 @@ export default async function InventoryPage() {
                   <td className="p-3">{REASON_LABEL[m.reason]}</td>
                   <td className={`num p-3 text-right font-medium ${m.delta < 0 ? "text-red-700" : "text-green-800"}`}>{sign(m.delta)}</td>
                   <td className="num p-3 text-right">{m.qtyAfter}</td>
-                  <td className="p-3 text-ink/60">{[m.staffName, m.note].filter(Boolean).join(" · ") || (m.orderId ? "Order" : "")}</td>
+                  <td className="p-3 text-ink/60">{[m.staffName, m.supplier, m.unitCost != null ? `${kes(m.unitCost)} each` : null, m.note].filter(Boolean).join(" · ") || (m.orderId ? "Order" : "")}</td>
                 </tr>
               ))}
             </tbody>
