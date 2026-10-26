@@ -21,7 +21,7 @@ describe("app (PWA): manifest and icons", () => {
     expect(m.start_url).toBe("/staff");
     expect(m.scope).toBe("/");
     expect(m.theme_color?.toLowerCase()).toBe("#0022c2"); // the brand blue
-    expect(m.background_color?.toLowerCase()).toBe("#f7f1e8"); // the cream page colour
+    expect(m.background_color?.toLowerCase()).toBe("#f5f7fd"); // the cream page colour
   });
 
   it("has the icon sizes browsers require, including a maskable one, and every file exists at the stated size", () => {

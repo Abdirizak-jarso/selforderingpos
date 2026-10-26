@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, } from "lucide-react";
+import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, Plus } from "lucide-react";
 import type { OrderStatus } from "@prisma/client";
 import { usePoll } from "@/lib/usePoll";
 import { chime } from "@/lib/chime";
@@ -12,6 +12,7 @@ import { STATUS_LABEL, TABLE_STATE_LABEL, type TableState } from "@/lib/orders";
 import { ActionButton, AlertBanner, SoundButton, Toast, useSoundToggle, useWakeLock } from "@/components/staff-ui";
 import { Icon } from "@/components/ui";
 import { BoardSkeleton } from "@/components/skeleton";
+import { NewOrder } from "./NewOrder";
 import { advanceOrder, cancelOrder, claimTable, clearTable, confirmPayment, printAndRelease } from "../actions";
 
 type WaiterOrder = {
@@ -22,6 +23,8 @@ type WaiterOrder = {
   updatedAt: string;
   paymentClaimed: boolean;
   mpesaName?: string | null;
+  /** The waiter who typed this order in (a walk-in), or null when the guest ordered from their phone. */
+  placedBy?: string | null;
   items: { id: string; name: string; quantity: number; selectedOptions: unknown; notes: string | null }[];
 };
 
@@ -50,6 +53,7 @@ const STATE_STYLE: Record<TableState, { badge: string; strip: string }> = {
 export function WaiterBoard() {
   const { data, error, refresh } = usePoll<{ tables: WaiterTable[] }>("/api/staff/waiter", 3000);
   const [toast, setToast] = useState<string | null>(null);
+  const [newOrder, setNewOrder] = useState<{ tableId: string | null } | null>(null); // the waiter's "New order" screen
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // orders that just arrived: their table card glows for a few seconds
   const sound = useSoundToggle("riversidecoffee:waiter:sound");
   useWakeLock(true);
@@ -61,7 +65,8 @@ export function WaiterBoard() {
     const keys = new Set<string>();
     for (const t of data.tables) {
       for (const o of t.orders) {
-        if (o.status === "PLACED") keys.add(`new:${o.id}`);
+        // An order the waiter typed in themselves needs no alert or chime; it is still listed as new below.
+        if (o.status === "PLACED" && !o.placedBy) keys.add(`new:${o.id}`);
         if (o.status === "READY") keys.add(`ready:${o.id}`);
         if ((o.paymentClaimed || o.mpesaName) && o.status === "AWAITING_PAYMENT") keys.add(`paid:${o.id}`);
       }
@@ -95,7 +100,10 @@ export function WaiterBoard() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="t-h1">Tables</h1>
         {error && <span className="badge !bg-red-600/10 !text-red-700">{error}</span>}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder({ tableId: null })} disabled={!data}>
+            <Icon as={Plus} size={16} /> New order
+          </button>
           <SoundButton {...sound} />
         </div>
       </div>
@@ -146,9 +154,21 @@ export function WaiterBoard() {
 
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tables.map((t) => (
-          <TableCard key={t.id} table={t} fresh={t.orders.some((o) => fresh.has(o.id))} onChange={refresh} onError={setToast} />
+          <TableCard key={t.id} table={t} fresh={t.orders.some((o) => fresh.has(o.id))} onChange={refresh} onError={setToast} onTakeOrder={() => setNewOrder({ tableId: t.id })} />
         ))}
       </div>
+
+      {newOrder && (
+        <NewOrder
+          tables={tables.map((t) => ({ id: t.id, number: t.number, state: t.state }))}
+          initialTableId={newOrder.tableId}
+          onClose={() => setNewOrder(null)}
+          onPlaced={(message) => {
+            setToast(message);
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -194,7 +214,7 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
   );
 }
 
-function TableCard({ table: t, fresh = false, onChange, onError }: { table: WaiterTable; fresh?: boolean; onChange: () => void; onError: (m: string) => void }) {
+function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: { table: WaiterTable; fresh?: boolean; onChange: () => void; onError: (m: string) => void; onTakeOrder: () => void }) {
   const router = useRouter();
   const style = STATE_STYLE[t.state];
   const o = t.order;
@@ -225,7 +245,7 @@ function TableCard({ table: t, fresh = false, onChange, onError }: { table: Wait
                 {t.orders.length > 1 && <span className="label !mb-0 block">Order {n + 1}</span>}
                 <span className="num">{count}</span> item{count === 1 ? "" : "s"} · <b className="num font-semibold">{kes(x.total)}</b>
                 <span className="t-small block text-ink/50">
-                  {STATUS_LABEL[x.status]} · {minutesAgo(x.updatedAt)}
+                  {STATUS_LABEL[x.status]} · {minutesAgo(x.updatedAt)}{x.placedBy ? ` · taken by ${x.placedBy}` : ""}
                 </span>
               </span>
               <Icon as={ChevronDown} size={16} className="shrink-0 text-ink/40 transition-transform group-open:rotate-180" />
@@ -266,13 +286,21 @@ function TableCard({ table: t, fresh = false, onChange, onError }: { table: Wait
 
       <div className="mt-auto flex flex-col gap-2 pt-4">
         {t.state === "AVAILABLE" && (
-          <ActionButton className="btn-primary w-full" action={() => claimTable(t.id)} {...common}>
-            Claim table
-          </ActionButton>
+          <>
+            <button className="btn-primary w-full" onClick={onTakeOrder}>
+              Take order
+            </button>
+            <ActionButton className="btn-ghost btn-sm w-full" action={() => claimTable(t.id)} {...common}>
+              Just seat them
+            </ActionButton>
+          </>
         )}
         {t.state === "CLAIMED" && (
           <>
             <p className="text-sm text-ink/50">Guests are looking at the menu</p>
+            <button className="btn-primary w-full" onClick={onTakeOrder}>
+              Take order
+            </button>
             <ActionButton className="btn-ghost btn-sm w-full" confirm="Tap to release" action={() => clearTable(t.id)} {...common}>
               Release
             </ActionButton>
@@ -322,6 +350,11 @@ function TableCard({ table: t, fresh = false, onChange, onError }: { table: Wait
               Clear table
             </ActionButton>
           </>
+        )}
+        {(t.state === "IN_PROGRESS" || t.state === "READY" || t.state === "SERVED") && (
+          <button className="btn-ghost btn-sm w-full gap-1.5" onClick={onTakeOrder}>
+            <Icon as={Plus} size={16} /> Add items
+          </button>
         )}
         {(t.state === "SERVED" || t.state === "PAID" || (o && o.status !== "PAID")) && (
           <div className="flex items-center gap-2">

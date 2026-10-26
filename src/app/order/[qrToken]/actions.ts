@@ -2,17 +2,12 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { choiceSurcharge, defaultChoice } from "@/lib/format";
+import { buildOrderLines, cartError, type CartLine } from "@/lib/orderLines";
 import { deviceFor, inCurrentSeating, joinSeating, newSeatingId, pruneOldDevices, readDeviceToken, REVIEW_WINDOW_MS, seatPhone, setDeviceToken, type JoinResult } from "@/lib/seating";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
-export type CartLine = {
-  menuItemId: string;
-  quantity: number;
-  selectedOptions: Record<string, string>;
-  notes?: string;
-};
+export type { CartLine };
 
 async function tableFor(qrToken: string) {
   return prisma.table.findUnique({ where: { qrToken } });
@@ -26,63 +21,20 @@ export async function joinTable(qrToken: string): Promise<JoinResult> {
 const TOO_MANY_PHONES = "Too many phones are connected to this table — please ask a waiter.";
 // A guard against a script flooding the waiter's screen with orders from one table.
 const MAX_OPEN_ORDERS_PER_TABLE = 10;
-const MAX_QTY = 20;
-const MAX_LINES = 50;
 
 export async function placeOrder(qrToken: string, cart: CartLine[], requestId?: string): Promise<Result<{ orderId: string }>> {
   const deviceToken = readDeviceToken(qrToken); // read before any await
-  if (!Array.isArray(cart) || cart.length === 0) return { ok: false, error: "Your order is empty." };
-  if (cart.length > MAX_LINES) return { ok: false, error: "That's a lot of lines — please ask a waiter." };
-  if (cart.some((l) => !l || typeof l !== "object" || typeof l.menuItemId !== "string")) {
-    return { ok: false, error: "Something is wrong with your order — please refresh and try again." };
-  }
+  const invalid = cartError(cart);
+  if (invalid) return { ok: false, error: invalid };
   const reqId = typeof requestId === "string" && requestId.length > 0 && requestId.length <= 64 ? requestId : null;
 
   const table = await tableFor(qrToken);
   if (!table) return { ok: false, error: "Unknown table" };
   const device = await deviceFor(table, deviceToken);
 
-  const ids = Array.from(new Set(cart.map((l) => l.menuItemId)));
-  const items = await prisma.menuItem.findMany({
-    where: { id: { in: ids }, category: { restaurant: { branches: { some: { id: table.branchId } } } } },
-    include: { options: true },
-  });
-  const byId = new Map(items.map((i) => [i.id, i]));
-
-  const lines: Prisma.OrderItemCreateManyOrderInput[] = [];
-  const unavailable: string[] = [];
-  for (const line of cart) {
-    const item = byId.get(line.menuItemId);
-    if (!item || !item.available) {
-      unavailable.push(item?.name ?? "An item");
-      continue;
-    }
-    const quantity = Math.floor(Number(line.quantity));
-    if (!(quantity >= 1 && quantity <= MAX_QTY)) return { ok: false, error: `Invalid quantity for ${item.name}.` };
-
-    // Only keep options the item actually has, with a valid choice; default the rest.
-    const selected: Record<string, string> = {};
-    let unitPrice = item.price;
-    for (const opt of item.options) {
-      const chosen = line.selectedOptions?.[opt.name];
-      selected[opt.name] = chosen && opt.choices.includes(chosen) ? chosen : defaultChoice(opt.choices);
-      unitPrice += choiceSurcharge(selected[opt.name]);
-    }
-    const notes = typeof line.notes === "string" ? line.notes.trim().slice(0, 200) : "";
-    lines.push({
-      menuItemId: item.id,
-      name: item.name,
-      unitPrice,
-      quantity,
-      selectedOptions: selected,
-      notes: notes || null,
-    });
-  }
-  if (unavailable.length) {
-    return { ok: false, error: `Sorry, ${unavailable.join(", ")} ${unavailable.length > 1 ? "are" : "is"} no longer available.` };
-  }
-
-  const total = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
+  const built = await buildOrderLines(table.branchId, cart);
+  if (!built.ok) return built;
+  const { lines, total } = built;
 
   let newToken: string | null = null;
   let openedSeating: string | null = null;

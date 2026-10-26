@@ -163,6 +163,8 @@ model Order {
   paymentClaimedAt DateTime?
   // The name on the customer's M-Pesa account, typed when they tap "I've paid", for the waiter to match against the till message.
   mpesaName        String?
+  // Set when a waiter typed the order in for the guest (a walk-in, or a guest without a phone): the waiter's name. Null for QR orders.
+  placedByName     String?
   paidAt           DateTime?
   // Set when the table is cleared; the order is no longer the table's live order.
   closedAt         DateTime?

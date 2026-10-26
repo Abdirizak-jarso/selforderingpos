@@ -2,12 +2,13 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { OrderStatus } from "@prisma/client";
+import { Prisma, type OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { AuthError, clearStaffSession, requireStaff, setStaffSession } from "@/lib/auth";
 import { hashPin, isValidPin } from "@/lib/pin";
 import { TRANSITIONS } from "@/lib/orders";
 import { newSeatingId, pruneOldDevices } from "@/lib/seating";
+import { buildOrderLines, cartError, type CartLine } from "@/lib/orderLines";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -87,6 +88,53 @@ export async function claimTable(tableId: string): Promise<Result> {
     });
     if (res.count === 0) throw new ActionError("That table was already claimed.");
     await pruneOldDevices(tableId, seatingId);
+  });
+}
+
+// A guard against a runaway screen flooding one table with orders (same limit the guests' phones have).
+const MAX_OPEN_ORDERS_PER_TABLE = 10;
+
+/**
+ * A waiter types an order in for a guest: a walk-in, or someone who would rather not use their phone. It is an ordinary
+ * order for the table (same prices, same steps, same payment), marked with the waiter's name. A free table is seated by
+ * this order, so the waiter does not need to claim it first. `requestId` makes a retried tap return the same order.
+ */
+export async function placeWaiterOrder(tableId: string, cart: CartLine[], requestId?: string): Promise<Result> {
+  return run(async () => {
+    const staff = await requireStaff("WAITER");
+    const invalid = cartError(cart);
+    if (invalid) throw new ActionError(invalid);
+    const reqId = typeof requestId === "string" && requestId.length > 0 && requestId.length <= 64 ? requestId : null;
+    const table = await branchTable(tableId, staff.branchId);
+    const built = await buildOrderLines(table.branchId, cart);
+    if (!built.ok) throw new ActionError(built.error);
+
+    let openedSeating: string | null = null;
+    try {
+      await prisma.$transaction(async (tx) => {
+        // Same lock the guests' phones take, so a phone ordering at the same moment can't open a second seating.
+        const [locked] = await tx.$queryRaw<{ status: string; seatingId: string | null }[]>`
+          SELECT status, "seatingId" FROM "Table" WHERE id = ${table.id} FOR UPDATE`;
+        let seatingId = locked?.seatingId ?? null;
+        if (locked?.status !== "CLAIMED" || !seatingId) {
+          seatingId = newSeatingId();
+          await tx.table.update({ where: { id: table.id }, data: { status: "CLAIMED", seatingId, claimedAt: new Date(), claimedById: staff.id } });
+          openedSeating = seatingId;
+        }
+        if (reqId && (await tx.order.findUnique({ where: { seatingId_requestId: { seatingId, requestId: reqId } } }))) return;
+        if ((await tx.order.count({ where: { tableId: table.id, closedAt: null } })) >= MAX_OPEN_ORDERS_PER_TABLE) {
+          throw new ActionError("This table has a lot of orders in progress. Finish or clear some first.");
+        }
+        await tx.order.create({
+          data: { tableId: table.id, seatingId, requestId: reqId, placedByName: staff.name, total: built.total, items: { createMany: { data: built.lines } } },
+        });
+      });
+    } catch (e) {
+      // An item was deleted from the menu between reading it and saving the order.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003") throw new ActionError("An item in this order is no longer on the menu. Please check it.");
+      throw e;
+    }
+    if (openedSeating) await pruneOldDevices(table.id, openedSeating);
   });
 }
 

@@ -31,6 +31,7 @@ export async function GET() {
           updatedAt: o.updatedAt,
           paymentClaimed: !!o.paymentClaimedAt,
           mpesaName: o.mpesaName,
+          placedBy: o.placedByName,
           items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, selectedOptions: i.selectedOptions, notes: i.notes })),
         });
         return {

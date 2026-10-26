@@ -14,7 +14,7 @@ async function paidOrder(table: number) {
 
 describe("guest reviews shown to customers", () => {
   it("no reviews yet: zero count, no notes", async () => {
-    expect(await getGuestReviews(w.restaurant.id)).toEqual({ average: 0, count: 0, notes: [] });
+    expect(await getGuestReviews(w.restaurant.id)).toEqual({ average: 0, count: 0, breakdown: [0, 0, 0, 0, 0], notes: [] });
   });
 
   it("averages every rating but only publishes notes the admin approved", async () => {

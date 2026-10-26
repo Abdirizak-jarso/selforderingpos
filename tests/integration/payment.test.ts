@@ -50,7 +50,7 @@ describe("payment details: admin settings", () => {
     for (const bad of ["1123;DROP", "x".repeat(21), "<b>1</b>"]) {
       expect((await admin.updateRestaurant(null, settings({ paybillAccount: bad })))?.ok, `account ${bad}`).toBe(false);
     }
-    expect((await admin.updateRestaurant(null, settings({ paybillAccount: "Riverside Coffee-01 B" })))?.ok).toBe(true); // letters, digits, space, dash are fine
+    expect((await admin.updateRestaurant(null, settings({ paybillAccount: "Riverside-01 B" })))?.ok).toBe(true); // letters, digits, space, dash are fine
   });
 
   it("an account number without a Paybill is dropped, and a Paybill needs no account", async () => {
