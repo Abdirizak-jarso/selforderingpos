@@ -290,14 +290,9 @@ function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: 
 
       <div className="mt-auto flex flex-col gap-2 pt-4">
         {t.state === "AVAILABLE" && (
-          <>
-            <button className="btn-primary w-full" onClick={onTakeOrder}>
-              Take order
-            </button>
-            <ActionButton className="btn-ghost btn-sm w-full" action={() => claimTable(t.id)} {...common}>
-              Just seat them
-            </ActionButton>
-          </>
+          <ActionButton className="btn-primary w-full" action={() => claimTable(t.id)} {...common}>
+            Claim table
+          </ActionButton>
         )}
         {t.state === "CLAIMED" && (
           <>
