@@ -13,7 +13,8 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 export type { CartLine };
 
 async function tableFor(qrToken: string) {
-  return prisma.table.findUnique({ where: { qrToken } });
+  const table = await prisma.table.findUnique({ where: { qrToken } });
+  return table?.isCounter ? null : table; // the takeaway counter has no guest page
 }
 
 /** A phone joins the table's current seating (every phone that scans the code is let in). */

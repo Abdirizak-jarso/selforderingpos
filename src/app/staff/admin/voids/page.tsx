@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { requireStaffPage } from "@/lib/auth";
-import { kes, minutesAgo, optionSummary, TIMEZONE } from "@/lib/format";
+import { kes, minutesAgo, optionSummary, tableLabel, TIMEZONE } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/orders";
 import { PageHeader } from "@/components/ui";
 import { VoidControl } from "./VoidControl";
@@ -54,9 +54,9 @@ export default async function VoidsPage() {
           {rows
             .filter((t) => t.open.length > 0)
             .map((t) => (
-              <section key={t.id} className="card p-4" aria-label={`Table ${t.number} open orders`}>
-                <p className="label !mb-0">Table</p>
-                <p className="num text-[34px] font-semibold leading-none">{t.number}</p>
+              <section key={t.id} className="card p-4" aria-label={`${tableLabel(t.number)} open orders`}>
+                <p className="label !mb-0">{t.number === 0 ? "Counter" : "Table"}</p>
+                <p className="num text-[34px] font-semibold leading-none">{t.number === 0 ? "Takeaway" : t.number}</p>
                 <ul className="mt-3 space-y-4">
                   {t.open.map((o) => (
                     <li key={o.id} className="border-t border-black/[0.06] pt-3">
@@ -90,7 +90,7 @@ export default async function VoidsPage() {
           {paid.map((o) => (
             <li key={o.id} className="py-3 text-sm">
               <p>
-                Table <b className="num font-semibold">{o.table.number}</b> · <b className="num font-semibold">{kes(o.total)}</b>{" "}
+                {o.table.number === 0 ? <b className="font-semibold">Takeaway</b> : <>Table <b className="num font-semibold">{o.table.number}</b></>} · <b className="num font-semibold">{kes(o.total)}</b>{" "}
                 <span className="text-ink/50">· paid {when(o.paidAt ?? o.createdAt)}</span>
               </p>
               <p className="mt-0.5 text-ink/80">{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</p>
@@ -113,9 +113,9 @@ export default async function VoidsPage() {
           {rows
             .filter((t) => t.voided.length > 0)
             .map((t) => (
-              <section key={t.id} className="card p-4" aria-label={`Table ${t.number} voided orders`}>
+              <section key={t.id} className="card p-4" aria-label={`${tableLabel(t.number)} voided orders`}>
                 <h3 className="font-medium">
-                  Table <span className="num">{t.number}</span>{" "}
+                  {t.number === 0 ? "Takeaway" : <>Table <span className="num">{t.number}</span></>}{" "}
                   <span className="t-small font-normal text-ink/50">
                     · {t.voided.length} voided · {kes(t.voided.reduce((s, o) => s + o.total, 0))}
                   </span>

@@ -74,7 +74,7 @@ export async function getPublicState(qrToken: string, deviceToken?: string | nul
     });
   });
   const [table, found, rows] = await Promise.all([tableP, deviceP, ordersP]);
-  if (!table) return null;
+  if (!table || table.isCounter) return null;
 
   const device = found && found.tableId === table.id ? found : null;
   const live = !!device && device.seatingId === table.seatingId && table.status === "CLAIMED";
@@ -178,7 +178,7 @@ async function loadTableWithMenu(qrToken: string) {
       },
     },
   });
-  if (!table) return null;
+  if (!table || table.isCounter) return null;
   const { categories, ...restaurant } = table.branch.restaurant;
   const reviews = await getGuestReviews(restaurant.id);
   return {

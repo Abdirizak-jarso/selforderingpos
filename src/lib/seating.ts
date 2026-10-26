@@ -81,7 +81,7 @@ export async function seatPhone(tx: Tx, tableId: string, seatingId: string, devi
 export async function joinSeating(qrToken: string): Promise<JoinResult> {
   const existingToken = readDeviceToken(qrToken);
   const table = await prisma.table.findUnique({ where: { qrToken } });
-  if (!table) return { ok: false, error: "Unknown table" };
+  if (!table || table.isCounter) return { ok: false, error: "Unknown table" };
   const current = await deviceFor(table, existingToken);
   if (current && current.approved && current.seatingId === table.seatingId && table.status === "CLAIMED") return { ok: true, access: "approved" };
 

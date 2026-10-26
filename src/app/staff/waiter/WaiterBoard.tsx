@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, Plus, UserPlus } from "lucide-react";
+import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, Plus, ShoppingBag, UserPlus } from "lucide-react";
 import type { OrderStatus } from "@prisma/client";
 import { usePoll } from "@/lib/usePoll";
 import { chime } from "@/lib/chime";
@@ -14,7 +14,7 @@ import { Icon } from "@/components/ui";
 import { BoardSkeleton } from "@/components/skeleton";
 import { NewOrder } from "./NewOrder";
 import { StockBar } from "./StockBar";
-import { advanceOrder, cancelOrder, claimTable, clearTable, confirmPayment, printAndRelease } from "../actions";
+import { advanceOrder, cancelOrder, claimTable, clearTable, confirmPayment, markTakeawayPaid, printAndRelease } from "../actions";
 
 type WaiterOrder = {
   id: string;
@@ -26,6 +26,10 @@ type WaiterOrder = {
   mpesaName?: string | null;
   /** The waiter who typed this order in (a walk-in), or null when the guest ordered from their phone. */
   placedBy?: string | null;
+  /** Takeaway: the customer has already paid. */
+  paid?: boolean;
+  /** Takeaway: the name to call out. */
+  customerName?: string | null;
   items: { id: string; name: string; quantity: number; selectedOptions: unknown; notes: string | null }[];
 };
 
@@ -52,9 +56,9 @@ const STATE_STYLE: Record<TableState, { badge: string; strip: string }> = {
 };
 
 export function WaiterBoard() {
-  const { data, error, refresh } = usePoll<{ tables: WaiterTable[] }>("/api/staff/waiter", 3000);
+  const { data, error, refresh } = usePoll<{ tables: WaiterTable[]; takeaway: WaiterOrder[] }>("/api/staff/waiter", 3000);
   const [toast, setToast] = useState<string | null>(null);
-  const [newOrder, setNewOrder] = useState<{ tableId: string | null } | null>(null); // the waiter's "New order" screen
+  const [newOrder, setNewOrder] = useState<{ mode: "takeaway" | "table"; tableId: string | null } | null>(null); // the waiter's "New order" screen
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // orders that just arrived: their table card glows for a few seconds
   const sound = useSoundToggle("riversidecoffee:waiter:sound");
   useWakeLock(true);
@@ -85,6 +89,7 @@ export function WaiterBoard() {
   }, [data, sound.on]);
 
   const tables = data?.tables ?? [];
+  const takeaway = data?.takeaway ?? [];
   const ordersWhere = (pick: (o: WaiterOrder) => boolean) => tables.flatMap((t) => t.orders.filter(pick).map((o) => ({ t, o })));
   const newOrders = ordersWhere((o) => o.status === "PLACED");
   const ready = ordersWhere((o) => o.status === "READY");
@@ -102,9 +107,13 @@ export function WaiterBoard() {
         <h1 className="t-h1">Tables</h1>
         {error && <span className="badge !bg-red-600/10 !text-red-700">{error}</span>}
         <div className="ml-auto flex items-center gap-2">
-          {/* A guest walks in: one tap opens the order screen with the first free table already chosen. */}
-          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder({ tableId: tables.find((t) => t.state === "AVAILABLE")?.id ?? null })} disabled={!data}>
-            <Icon as={UserPlus} size={16} /> Walk-in order
+          {/* A customer at the counter: a ticket of its own, paid and handed over like a till. */}
+          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder({ mode: "takeaway", tableId: null })} disabled={!data}>
+            <Icon as={ShoppingBag} size={16} /> Takeaway
+          </button>
+          {/* A walk-in who sits down: one tap opens the order screen with the first free table already chosen. */}
+          <button className="btn-ghost btn-sm gap-1.5" onClick={() => setNewOrder({ mode: "table", tableId: tables.find((t) => t.state === "AVAILABLE")?.id ?? null })} disabled={!data}>
+            <Icon as={UserPlus} size={16} /> Walk-in at a table
           </button>
           <SoundButton {...sound} />
         </div>
@@ -156,9 +165,23 @@ export function WaiterBoard() {
 
       {!data && !error && <BoardSkeleton />}
 
+      {takeaway.length > 0 && (
+        <section className="mb-6" aria-label="Takeaway tickets">
+          <h2 className="t-h2 mb-3">
+            Takeaway <span className="num text-ink/40">{takeaway.length}</span>
+          </h2>
+          <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {takeaway.map((o) => (
+              <TakeawayCard key={o.id} order={o} onChange={refresh} onError={setToast} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {takeaway.length > 0 && <h2 className="t-h2 mb-3">Tables</h2>}
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tables.map((t) => (
-          <TableCard key={t.id} table={t} fresh={t.orders.some((o) => fresh.has(o.id))} onChange={refresh} onError={setToast} onTakeOrder={() => setNewOrder({ tableId: t.id })} />
+          <TableCard key={t.id} table={t} fresh={t.orders.some((o) => fresh.has(o.id))} onChange={refresh} onError={setToast} onTakeOrder={() => setNewOrder({ mode: "table", tableId: t.id })} />
         ))}
       </div>
 
@@ -166,6 +189,7 @@ export function WaiterBoard() {
         <NewOrder
           tables={tables.map((t) => ({ id: t.id, number: t.number, state: t.state }))}
           initialTableId={newOrder.tableId}
+          initialMode={newOrder.mode}
           onClose={() => setNewOrder(null)}
           onPlaced={(message) => {
             setToast(message);
@@ -376,6 +400,96 @@ function TableCard({ table: t, fresh = false, onChange, onError, onTakeOrder }: 
             )}
           </div>
         )}
+      </div>
+    </article>
+  );
+}
+
+/** One takeaway customer: prepare, hand over, take payment. Each ticket is on its own, so nothing here affects a table or another customer. */
+function TakeawayCard({ order: o, onChange, onError }: { order: WaiterOrder; onChange: () => void; onError: (m: string) => void }) {
+  const router = useRouter();
+  const common = { onDone: onChange, onError };
+  const count = o.items.reduce((sum, i) => sum + i.quantity, 0);
+  const strip = o.status === "READY" ? "bg-green-600" : o.status === "SERVED" ? "bg-brand" : "bg-brand/40";
+  const unpaidBeforeHandover = !o.paid && (o.status === "PLACED" || o.status === "PREPARING" || o.status === "READY");
+
+  return (
+    <article data-testid="takeaway-ticket" className="card relative flex flex-col overflow-hidden p-4 pl-5">
+      <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${strip}`} />
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="label !mb-0">Takeaway</p>
+          <p className="truncate text-xl font-semibold leading-tight">{o.customerName || `#${o.id.slice(-4).toUpperCase()}`}</p>
+        </div>
+        <div className="flex flex-col items-end gap-1.5">
+          <span className={`badge ${o.status === "READY" ? "!bg-green-600/10 !text-green-800" : "badge-soft"}`}>{STATUS_LABEL[o.status]}</span>
+          <span className={`badge ${o.paid ? "!bg-green-600/10 !text-green-800" : ""}`}>{o.paid ? "Paid" : "Not paid"}</span>
+        </div>
+      </div>
+      <p className="t-small mt-1 text-ink/50">
+        {minutesAgo(o.createdAt)}
+        {o.placedBy ? ` · taken by ${o.placedBy}` : ""}
+      </p>
+
+      <ul className="mt-3 space-y-1.5 border-t border-black/[0.06] pt-2 text-sm">
+        {o.items.map((i) => (
+          <li key={i.id}>
+            <span className="num">{i.quantity}</span> × {i.name}
+            {optionSummary(i.selectedOptions) && <span className="t-small block text-ink/50">{optionSummary(i.selectedOptions)}</span>}
+            {i.notes && <span className="t-small block italic text-ink/50">“{i.notes}”</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-sm">
+        <span className="num">{count}</span> item{count === 1 ? "" : "s"} · <b className="num font-semibold">{kes(o.total)}</b>
+      </p>
+
+      <div className="mt-auto flex flex-col gap-2 pt-4">
+        {o.status === "PLACED" && (
+          <ActionButton className="btn-primary w-full" action={() => advanceOrder(o.id, "PLACED")} {...common}>
+            Start preparing
+          </ActionButton>
+        )}
+        {o.status === "PREPARING" && (
+          <ActionButton className="btn-primary w-full" action={() => advanceOrder(o.id, "PREPARING")} {...common}>
+            Mark ready
+          </ActionButton>
+        )}
+        {o.status === "READY" && (
+          <ActionButton className="btn-primary w-full" action={() => advanceOrder(o.id, "READY")} {...common}>
+            {o.paid ? "Hand over — done" : "Hand over"}
+          </ActionButton>
+        )}
+        {(o.status === "SERVED" || o.status === "AWAITING_PAYMENT") && (
+          // Handed over but not paid: one step that takes payment, closes the ticket and opens the receipt to print.
+          <ActionButton
+            className="btn w-full bg-green-600 text-white hover:brightness-95"
+            confirm="Tap again: payment received"
+            action={async () => {
+              const res = await printAndRelease(o.id);
+              if (res.ok) router.push(`/staff/receipt/${o.id}?print=1`);
+              return res;
+            }}
+            {...common}
+          >
+            <Icon as={Check} size={18} /> Payment received & print receipt
+          </ActionButton>
+        )}
+        <div className="flex items-center gap-2">
+          {unpaidBeforeHandover && (
+            <ActionButton className="btn btn-sm min-w-0 flex-1 bg-green-600 text-white hover:brightness-95" confirm="Tap again: payment received" action={() => markTakeawayPaid(o.id)} {...common}>
+              <Icon as={Check} size={16} /> Mark as paid
+            </ActionButton>
+          )}
+          <Link href={`/staff/receipt/${o.id}`} className="btn-ghost btn-sm min-w-0 flex-1 text-center">
+            Receipt
+          </Link>
+          <MoreMenu>
+            <ActionButton className="btn-ghost btn-sm w-full justify-start !text-red-700" confirm="Tap again to cancel ticket" action={() => cancelOrder(o.id)} {...common}>
+              Cancel ticket
+            </ActionButton>
+          </MoreMenu>
+        </div>
       </div>
     </article>
   );

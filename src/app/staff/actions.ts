@@ -11,6 +11,7 @@ import { newSeatingId, pruneOldDevices } from "@/lib/seating";
 import { revalidateTag } from "next/cache";
 import { MENU_TAG } from "@/lib/public";
 import { changeStock, returnStock, StockError, takeStock } from "@/lib/stock";
+import { COUNTER_SEATING, counterTable, MAX_OPEN_TAKEAWAY } from "@/lib/counter";
 import { buildOrderLines, cartError, type CartLine } from "@/lib/orderLines";
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -96,6 +97,76 @@ export async function claimTable(tableId: string): Promise<Result> {
   });
 }
 
+/**
+ * A takeaway customer at the counter, like a normal till: the order is a ticket of its own with no table. `paid` records that
+ * they already paid (cash or M-Pesa) when ordering, so handing it over finishes it; otherwise payment is taken at hand-over.
+ */
+export async function placeTakeawayOrder(
+  cart: CartLine[],
+  opts: { requestId?: string; customerName?: string; paid?: boolean; sellAnyway?: boolean } = {},
+): Promise<OrderResult & { orderId?: string }> {
+  let outOfStock = false;
+  let stockMatters = false;
+  let orderId: string | undefined;
+  const res = await run(async () => {
+    const staff = await requireStaff("WAITER");
+    const invalid = cartError(cart);
+    if (invalid) throw new ActionError(invalid);
+    const reqId = typeof opts.requestId === "string" && opts.requestId.length > 0 && opts.requestId.length <= 64 ? opts.requestId : null;
+    const counter = await counterTable(staff.branchId);
+    const built = await buildOrderLines(staff.branchId, cart);
+    if (!built.ok) throw new ActionError(built.error);
+    const customerName = String(opts.customerName ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || null;
+    try {
+      await prisma.$transaction(async (tx) => {
+        const same = reqId ? await tx.order.findUnique({ where: { seatingId_requestId: { seatingId: COUNTER_SEATING, requestId: reqId } } }) : null;
+        if (same) {
+          orderId = same.id;
+          return;
+        }
+        if ((await tx.order.count({ where: { tableId: counter.id, closedAt: null } })) >= MAX_OPEN_TAKEAWAY) {
+          throw new ActionError("There are a lot of takeaway tickets open. Finish or cancel some first.");
+        }
+        const created = await tx.order.create({
+          data: {
+            tableId: counter.id,
+            seatingId: COUNTER_SEATING,
+            requestId: reqId,
+            placedByName: staff.name,
+            customerName,
+            paidAt: opts.paid ? new Date() : null,
+            total: built.total,
+            items: { createMany: { data: built.lines } },
+          },
+        });
+        orderId = created.id;
+        stockMatters = await takeStock(tx, built.lines, created.id, { staffName: staff.name, allowOversell: opts.sellAnyway === true });
+      });
+    } catch (e) {
+      if (e instanceof StockError) {
+        outOfStock = true;
+        throw new ActionError(e.message);
+      }
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003") throw new ActionError("An item in this order is no longer on the menu. Please check it.");
+      throw e;
+    }
+    if (stockMatters) revalidateTag(MENU_TAG);
+  });
+  return res.ok ? { ...res, orderId } : { ...res, stock: outOfStock };
+}
+
+/** The customer paid for a takeaway ticket (cash or M-Pesa) before it was handed over: handing it over will then finish it. */
+export async function markTakeawayPaid(orderId: string): Promise<Result> {
+  return run(async () => {
+    const staff = await requireStaff("WAITER");
+    const res = await prisma.order.updateMany({
+      where: { id: orderId, closedAt: null, paidAt: null, status: { in: ["PLACED", "PREPARING", "READY"] }, table: { branchId: staff.branchId, isCounter: true } },
+      data: { paidAt: new Date() },
+    });
+    if (res.count === 0) throw new ActionError("This ticket is already paid, handed over, or not a takeaway.");
+  });
+}
+
 // A guard against a runaway screen flooding one table with orders (same limit the guests' phones have).
 const MAX_OPEN_ORDERS_PER_TABLE = 10;
 
@@ -176,6 +247,14 @@ export async function advanceOrder(orderId: string, from: OrderStatus): Promise<
     const step = TRANSITIONS[from];
     if (!step) throw new ActionError("This order is already complete.");
     const staff = await requireStaff(step.role);
+    if (from === "READY") {
+      // A takeaway ticket the customer already paid for is finished the moment it is handed over.
+      const done = await prisma.order.updateMany({
+        where: { id: orderId, status: "READY", closedAt: null, paidAt: { not: null }, table: { branchId: staff.branchId, isCounter: true } },
+        data: { status: "PAID", closedAt: new Date() },
+      });
+      if (done.count > 0) return;
+    }
     const res = await prisma.order.updateMany({
       where: { id: orderId, status: from, closedAt: null, table: { branchId: staff.branchId } },
       data: { status: step.next, ...(step.next === "PAID" ? { paidAt: new Date() } : {}) },
@@ -192,9 +271,14 @@ export async function advanceOrder(orderId: string, from: OrderStatus): Promise<
 export async function confirmPayment(orderId: string): Promise<Result> {
   return run(async () => {
     const staff = await requireStaff("WAITER");
-    const found = await prisma.order.findFirst({ where: { id: orderId, table: { branchId: staff.branchId } }, select: { tableId: true } });
-    // The whole table pays together: every served order of the table is marked paid.
-    const res = found
+    const found = await prisma.order.findFirst({ where: { id: orderId, table: { branchId: staff.branchId } }, select: { tableId: true, table: { select: { isCounter: true } } } });
+    // A takeaway ticket is paid on its own and is finished once paid; a table pays together: every served order of the table is marked paid.
+    const res = found?.table.isCounter
+      ? await prisma.order.updateMany({
+          where: { id: orderId, status: { in: ["SERVED", "AWAITING_PAYMENT"] }, closedAt: null },
+          data: { status: "PAID", paidAt: new Date(), closedAt: new Date() },
+        })
+      : found
       ? await prisma.order.updateMany({
           where: { tableId: found.tableId, status: { in: ["SERVED", "AWAITING_PAYMENT"] }, closedAt: null },
           data: { status: "PAID", paidAt: new Date() },
@@ -214,8 +298,16 @@ export async function printAndRelease(orderId: string): Promise<Result> {
   return run(async () => {
     const staff = await requireStaff("WAITER");
     await prisma.$transaction(async (tx) => {
-      const found = await tx.order.findFirst({ where: { id: orderId, table: { branchId: staff.branchId } } });
+      const found = await tx.order.findFirst({ where: { id: orderId, table: { branchId: staff.branchId } }, include: { table: { select: { isCounter: true } } } });
       if (!found) throw new ActionError("Order not found");
+      if (found.table.isCounter) {
+        // A takeaway ticket: it alone is paid and closed. No table is involved.
+        if (found.closedAt) throw new ActionError("This ticket is already closed.");
+        if (!["SERVED", "AWAITING_PAYMENT", "PAID"].includes(found.status)) throw new ActionError("Hand the order over before taking payment.");
+        const now = new Date();
+        await tx.order.update({ where: { id: orderId }, data: { status: "PAID", paidAt: found.paidAt ?? now, closedAt: now } });
+        return;
+      }
       await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${found.tableId} FOR UPDATE`;
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
       if (order.closedAt) throw new ActionError("This table was already released.");

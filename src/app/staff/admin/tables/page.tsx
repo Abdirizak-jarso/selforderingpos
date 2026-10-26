@@ -16,7 +16,7 @@ export default async function TablesAdminPage() {
   const staff = await requireStaffPage("ADMIN", "/staff/admin/tables");
   const branch = await prisma.branch.findUniqueOrThrow({ where: { id: staff.branchId }, include: { restaurant: true } });
   const tables = await prisma.table.findMany({
-    where: { branchId: branch.id },
+    where: { branchId: branch.id, isCounter: false }, // the takeaway counter has no QR code
     orderBy: { number: "asc" },
     include: { orders: { where: { closedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { status: true } } },
   });

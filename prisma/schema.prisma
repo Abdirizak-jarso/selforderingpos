@@ -90,6 +90,8 @@ model Table {
   // Random id for the current seating; set when a waiter claims the table, null once cleared.
   // Customer phones prove they belong to it through a SeatDevice.
   seatingId   String?
+  // The built-in "Takeaway" counter (number 0): never claimed or given a QR code, and every order on it is its own ticket.
+  isCounter   Boolean      @default(false)
   orders      Order[]
   calls       WaiterCall[]
   devices     SeatDevice[]
@@ -222,6 +224,8 @@ model Order {
   mpesaName        String?
   // Set when a waiter typed the order in for the guest (a walk-in, or a guest without a phone): the waiter's name. Null for QR orders.
   placedByName     String?
+  // Takeaway tickets: a name or label to call out when the order is ready (optional).
+  customerName     String?
   paidAt           DateTime?
   // Set when the table is cleared; the order is no longer the table's live order.
   closedAt         DateTime?

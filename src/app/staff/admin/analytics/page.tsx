@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Ban, Clock, Minus } from "lucide-react";
 import { requireStaffPage } from "@/lib/auth";
 import { getAnalytics, parseRange, RANGES, type Analytics } from "@/lib/analytics";
-import { kes } from "@/lib/format";
+import { kes, tableLabel } from "@/lib/format";
 import { Star } from "@/components/brand";
 import { CalmScreen, Icon, PageHeader } from "@/components/ui";
 import { ChartColumn } from "lucide-react";
@@ -84,12 +84,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: { 
             <Section title="Sales by category" note="Share of revenue." flat>
               <Categories a={a} />
             </Section>
-            <Section title="Revenue by table" note="Your busiest tables." flat>
+            <Section title="Revenue by table" note="Your busiest tables, and the takeaway counter." flat>
               <HBars
                 ariaLabel="Revenue by table"
-                rows={a.tables.slice(0, 8).map((t): Row => ({ label: `Table ${t.number}`, value: t.revenue, valueText: kes(t.revenue), tipTitle: `Table ${t.number} · ${t.orders} order${t.orders === 1 ? "" : "s"}` }))}
+                rows={a.tables.slice(0, 8).map((t): Row => ({ label: tableLabel(t.number), value: t.revenue, valueText: kes(t.revenue), tipTitle: `${tableLabel(t.number)} · ${t.orders} order${t.orders === 1 ? "" : "s"}` }))}
               />
-              <TableView head={["Table", "Orders", "Revenue"]} rows={a.tables.map((t) => [`Table ${t.number}`, String(t.orders), kes(t.revenue)])} />
+              <TableView head={["Table", "Orders", "Revenue"]} rows={a.tables.map((t) => [tableLabel(t.number), String(t.orders), kes(t.revenue)])} />
             </Section>
             <Section title="Guest ratings" note="Reviews left in this period." flat>
               <Ratings a={a} />

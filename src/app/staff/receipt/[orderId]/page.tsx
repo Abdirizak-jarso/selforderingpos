@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireStaffPage } from "@/lib/auth";
 import { StaffHeader } from "@/components/StaffHeader";
-import { kes, optionSummary, TIMEZONE } from "@/lib/format";
+import { kes, optionSummary, tableLabel, TIMEZONE } from "@/lib/format";
 import { paymentLines } from "@/lib/payment";
 import { ReceiptActions } from "../ReceiptActions";
 
@@ -19,7 +19,9 @@ export default async function ReceiptPage({ params, searchParams }: { params: { 
   });
   if (!order) notFound();
   // Every order the table placed in this seating goes on one receipt (second rounds, other phones). Cancelled ones are left off.
-  const orders = order.seatingId
+  // A takeaway ticket is its own receipt: the counter's "seating" is shared by every customer, so it must not be grouped.
+  const takeaway = order.table.isCounter;
+  const orders = order.seatingId && !takeaway
     ? await prisma.order.findMany({
         where: { tableId: order.tableId, seatingId: order.seatingId, status: { not: "CANCELLED" } },
         orderBy: { createdAt: "asc" },
@@ -30,7 +32,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: { 
   const total = orders.reduce((n, o) => n + o.total, 0);
 
   const restaurant = order.table.branch.restaurant;
-  const paid = orders.every((o) => o.status === "PAID");
+  const paid = takeaway ? order.status === "PAID" || !!order.paidAt : orders.every((o) => o.status === "PAID");
   const when = new Date(order.paidAt ?? order.createdAt).toLocaleString("en-KE", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -45,7 +47,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: { 
           <Link href="/staff/waiter" className="btn-ghost">
             Back
           </Link>
-          <ReceiptActions tableId={order.tableId} tableNumber={order.table.number} canClear={paid && orders.some((o) => !o.closedAt)} autoPrint={searchParams.print === "1"} />
+          <ReceiptActions tableId={order.tableId} tableNumber={order.table.number} canClear={!takeaway && paid && orders.some((o) => !o.closedAt)} autoPrint={searchParams.print === "1"} />
         </div>
       </div>
 
@@ -76,7 +78,7 @@ export default async function ReceiptPage({ params, searchParams }: { params: { 
 
         <hr className="my-2 border-dashed border-black" />
         <div className="flex justify-between">
-          <span>Table {order.table.number}</span>
+          <span>{tableLabel(order.table.number)}{order.customerName ? ` · ${order.customerName}` : ""}</span>
           <span>{when}</span>
         </div>
         <p>{orders.length > 1 ? `Orders ${orders.map((o) => `#${o.id.slice(-6).toUpperCase()}`).join(", ")}` : `Order #${order.id.slice(-6).toUpperCase()}`}</p>
