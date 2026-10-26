@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import fs from "fs";
 import path from "path";
 import { freshWorld, newStaff, PINS, db } from "./helpers";
 
@@ -20,9 +19,7 @@ test("admin uploads their own photo for an item; it is saved, and a non-picture 
   expect((await db.menuItem.findFirstOrThrow({ where: { name: "Espresso" } })).imageUrl).toBeNull();
 
   // a real photo from disk
-  const dir = path.join(process.cwd(), "public", "menu");
-  const file = fs.readdirSync(dir).find((f) => f.endsWith(".jpg"))!;
-  await input.setInputFiles(path.join(dir, file));
+  await input.setInputFiles(path.join(process.cwd(), "public", "media", "riversidecoffee-intro.jpg"));
   await expect(photo.getByRole("status")).toContainText("Photo saved", { timeout: 20_000 });
   const item = await db.menuItem.findFirstOrThrow({ where: { name: "Espresso" } });
   expect(item.imageUrl).toMatch(/^\/api\/menu-image\//);
@@ -44,8 +41,7 @@ test("a guest's menu shows an uploaded photo", async ({ browser, baseURL }) => {
   await admin.page.goto("/staff/admin/menu");
   const row = admin.page.locator("li", { hasText: "Espresso" });
   await row.getByText("Edit ▾").click();
-  const dir = path.join(process.cwd(), "public", "menu");
-  await row.getByLabel("Choose a picture for Espresso").setInputFiles(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith(".jpg"))!));
+  await row.getByLabel("Choose a picture for Espresso").setInputFiles(path.join(process.cwd(), "public", "media", "riversidecoffee-intro.jpg"));
   await expect(row.getByRole("status")).toContainText("Photo saved", { timeout: 20_000 });
 
   // a table the waiter has seated, then the guest's menu
@@ -54,7 +50,9 @@ test("a guest's menu shows an uploaded photo", async ({ browser, baseURL }) => {
   const guest = await newCustomer(browser, baseURL!);
   await customerStartAndWait(guest.page, w, 0);
   await tableCard(waiter.page, 1).getByRole("button", { name: "Claim table" }).click();
-  const img = guest.page.getByTestId("menu-card").getByRole("img", { name: "Espresso" }); // each item card shows its photo
+  // The menu is a text list; the photo is the first thing in the item's own sheet.
+  await guest.page.getByRole("button", { name: /Espresso/ }).first().click();
+  const img = guest.page.getByRole("dialog").getByRole("img", { name: "Espresso" });
   await expect(img).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { timeout: 15_000 }).toBe(true);
   for (const c of [admin, guest, waiter]) await c.ctx.close();

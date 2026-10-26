@@ -115,20 +115,16 @@ test("UI: staff screens have 44px tap targets; waiter 'More' menu holds the seco
   for (const c of [waiter, admin]) await c.ctx.close();
 });
 
-test("UI: menu photos load in the category strip and in the item sheet", async ({ browser, baseURL }) => {
-  await db.menuItem.update({ where: { id: w.menu.milkTea.id }, data: { imageUrl: "/menu/black-tea.jpg" } });
+test("UI: the menu list is text only, and an item's photo loads in its sheet", async ({ browser, baseURL }) => {
+  await db.menuItem.update({ where: { id: w.menu.milkTea.id }, data: { imageUrl: "/media/riversidecoffee-intro.jpg" } });
   const { ctx, page } = await newCustomer(browser, baseURL!);
   await customerStartAndWait(page, w, 0);
   await claimTableDb(w, 0);
   const row = page.getByRole("button", { name: /Vanilla Milk Tea/ }).first();
   await expect(row).toBeVisible({ timeout: 15_000 });
   const loaded = (img: import("@playwright/test").Locator) => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0);
-  // the menu is a grid of cards, each with its photo on top
-  await expect(row.locator("img")).toHaveCount(1);
-  const stripImg = row.locator("img");
-  await row.scrollIntoViewIfNeeded(); // photos load lazily, as the card scrolls into view
-  await expect(stripImg).toBeVisible();
-  await expect.poll(() => loaded(stripImg)).toBe(true);
+  // the menu is a classic text list: no thumbnails on the lines, whether or not the item has a photo
+  await expect(row.locator("img")).toHaveCount(0);
 
   await row.click();
   const heroImg = page.getByRole("dialog").locator("img").first();

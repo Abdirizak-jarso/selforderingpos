@@ -40,6 +40,19 @@ export const tableCard = (page: Page, n: number) => page.locator("article", { ha
 export async function enterMenu(page: Page) {
   const start = page.getByRole("button", { name: "Start self order" });
   await start.click({ timeout: 5_000 }).catch(() => {});
+  await dismissRecommendations(page);
+}
+
+/**
+ * The "Recommended for you" sheet slides up about a second after the menu opens (once per visit) and covers the page until it
+ * is closed. Tests that only want the menu wait for it, if it is coming, and close it.
+ */
+export async function dismissRecommendations(page: Page) {
+  const sheet = page.getByTestId("recommendations");
+  if (await sheet.waitFor({ state: "visible", timeout: 3_000 }).then(() => true, () => false)) {
+    await page.getByRole("button", { name: "See the full menu" }).click();
+    await expect(sheet).toHaveCount(0);
+  }
 }
 
 /** A guest scans the table's code: the menu is there straight away, no waiter step. (The name is kept from the old flow.) */

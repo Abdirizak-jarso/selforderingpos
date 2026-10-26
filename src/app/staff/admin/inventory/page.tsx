@@ -56,19 +56,22 @@ export default async function InventoryPage() {
   const optionNames = Array.from(new Set(untracked.flatMap((i) => i.options.map((o) => o.name)))).sort();
 
   // Today, per counted line: opening = closing minus everything that moved today.
-  type Row = { name: string; sold: number; returned: number; wasted: number; restocked: number; net: number; closing: number };
+  type Row = { name: string; sold: number; returned: number; wasted: number; restocked: number; corrected: number; net: number; closing: number };
   const rows = new Map<string, Row>();
-  for (const { item, level } of levels) rows.set(item.id + "|" + level.variant, { name: level.variant ? `${item.name} · ${level.variant}` : item.name, sold: 0, returned: 0, wasted: 0, restocked: 0, net: 0, closing: level.qty });
+  for (const { item, level } of levels) rows.set(item.id + "|" + level.variant, { name: level.variant ? `${item.name} · ${level.variant}` : item.name, sold: 0, returned: 0, wasted: 0, restocked: 0, corrected: 0, net: 0, closing: level.qty });
   for (const m of today) {
     const r = m.menuItemId ? rows.get(m.menuItemId + "|" + m.variant) : undefined;
     if (!r) continue;
+    // The starting count of an item that began being counted today is its opening stock, not something that moved today.
+    if (m.reason === "COUNT" && m.note === "Starting count") continue;
     r.net += m.delta;
     if (m.reason === "SALE") r.sold -= m.delta;
     else if (m.reason === "RETURN") r.returned += m.delta;
     else if (m.reason === "WASTE") r.wasted -= m.delta;
     else if (m.reason === "RESTOCK") r.restocked += m.delta;
+    else if (m.reason === "COUNT") r.corrected += m.delta; // a stock count that corrected the number
   }
-  const summary = Array.from(rows.values()).filter((r) => r.net !== 0 || r.sold || r.wasted || r.restocked || r.returned);
+  const summary = Array.from(rows.values()).filter((r) => r.net !== 0 || r.sold || r.wasted || r.restocked || r.returned || r.corrected);
 
   return (
     <div>
@@ -128,7 +131,7 @@ export default async function InventoryPage() {
                   {item.stockOption ? ` · counted separately for each ${item.stockOption}` : ""}
                 </p>
               </div>
-              <ActionTap confirm="Tap again to stop counting" action={() => stopTracking(item.id)}>
+              <ActionTap confirm="Tap again to stop counting" action={stopTracking.bind(null, item.id)}>
                 Stop counting
               </ActionTap>
             </div>
@@ -275,7 +278,7 @@ export default async function InventoryPage() {
         <>
           <h2 className="t-h2 mt-10">Today</h2>
           <div className="card mt-3 overflow-x-auto">
-            <table className="w-full min-w-[520px] text-sm">
+            <table className="w-full min-w-[600px] text-sm">
               <thead>
                 <tr className="border-b border-black/[0.06] text-left text-ink/50">
                   <th className="p-3 font-medium">Item</th>
@@ -283,6 +286,7 @@ export default async function InventoryPage() {
                   <th className="p-3 text-right font-medium">Sold</th>
                   <th className="p-3 text-right font-medium">Wasted</th>
                   <th className="p-3 text-right font-medium">Restocked</th>
+                  <th className="p-3 text-right font-medium">Corrected</th>
                   <th className="p-3 text-right font-medium">Now</th>
                 </tr>
               </thead>
@@ -294,6 +298,7 @@ export default async function InventoryPage() {
                     <td className="num p-3 text-right">{r.sold - r.returned}</td>
                     <td className="num p-3 text-right">{r.wasted}</td>
                     <td className="num p-3 text-right">{r.restocked}</td>
+                    <td className="num p-3 text-right">{r.corrected > 0 ? `+${r.corrected}` : r.corrected}</td>
                     <td className="num p-3 text-right font-semibold">{r.closing}</td>
                   </tr>
                 ))}
