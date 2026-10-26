@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, Plus } from "lucide-react";
+import { Banknote, Bell, Check, ChevronDown, ClipboardList, MoreHorizontal, Plus, UserPlus } from "lucide-react";
 import type { OrderStatus } from "@prisma/client";
 import { usePoll } from "@/lib/usePoll";
 import { chime } from "@/lib/chime";
@@ -102,8 +102,9 @@ export function WaiterBoard() {
         <h1 className="t-h1">Tables</h1>
         {error && <span className="badge !bg-red-600/10 !text-red-700">{error}</span>}
         <div className="ml-auto flex items-center gap-2">
-          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder({ tableId: null })} disabled={!data}>
-            <Icon as={Plus} size={16} /> New order
+          {/* A guest walks in: one tap opens the order screen with the first free table already chosen. */}
+          <button className="btn-primary btn-sm gap-1.5" onClick={() => setNewOrder({ tableId: tables.find((t) => t.state === "AVAILABLE")?.id ?? null })} disabled={!data}>
+            <Icon as={UserPlus} size={16} /> Walk-in order
           </button>
           <SoundButton {...sound} />
         </div>

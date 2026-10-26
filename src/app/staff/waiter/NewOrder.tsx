@@ -126,7 +126,7 @@ export function NewOrder({
     <div data-testid="new-order" role="dialog" aria-modal="true" aria-label="New order" className="fixed inset-0 z-[35] flex flex-col bg-cream">
       <header className="border-b border-black/[0.08] bg-white px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
-          <h2 className="t-h2 flex-1">New order</h2>
+          <h2 className="t-h2 flex-1">Walk-in order</h2>
           <button className="btn-ghost btn-sm" onClick={onClose} aria-label="Close">
             <Icon as={X} size={18} />
           </button>
@@ -135,6 +135,7 @@ export function NewOrder({
           <label className="label" htmlFor="new-order-table">
             Table
           </label>
+          <p className="t-small mb-1.5 text-ink/50">The guest is seated at this table when you place the order. Change it if they sit elsewhere.</p>
           <select id="new-order-table" className="input w-full" value={tableId} onChange={(e) => setTableId(e.target.value)}>
             <option value="">Choose a table…</option>
             {tables.map((t) => (
