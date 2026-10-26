@@ -12,6 +12,7 @@ import {
   deleteCategory,
   deleteItem,
   moveCategory,
+  setCategoryRecommend,
   renameCategory,
   setItemAvailable,
   updateItem,
@@ -80,6 +81,13 @@ export default async function MenuAdminPage({ searchParams }: { searchParams: { 
                 <SubmitButton className="btn-ghost btn-sm">Rename</SubmitButton>
               </AdminForm>
               <div className="flex items-center gap-1">
+                <ActionTap
+                  action={setCategoryRecommend.bind(null, cat.id, !cat.recommend)}
+                  className={`btn-sm ${cat.recommend ? "btn-primary" : "btn-ghost"}`}
+                >
+                  {cat.recommend ? "Recommended" : "Not recommended"}
+                  <span className="sr-only"> in the guest pop-up. Tap to switch.</span>
+                </ActionTap>
                 <ActionTap action={moveCategory.bind(null, cat.id, -1)} className="btn-ghost btn-sm !w-11 !px-0">
                   <Icon as={ArrowUp} size={16} />
                   <span className="sr-only">Move {cat.name} up</span>

@@ -92,6 +92,9 @@ const MENU: [string, Item[]][] = [
   ]],
 ];
 
+// Categories that are not food. The guest pop-up recommends the most expensive items from the others.
+const NOT_RECOMMENDED = new Set(["Black Coffee", "Coffee w/ Milk", "Mocktails", "Non-Coffee", "Water", "Add-Ons"]);
+
 const token = () => randomBytes(12).toString("base64url");
 
 async function main() {
@@ -129,7 +132,7 @@ async function main() {
 
   for (const [ci, [categoryName, items]] of MENU.entries()) {
     const category = await prisma.menuCategory.create({
-      data: { restaurantId: restaurant.id, name: categoryName, sortOrder: ci },
+      data: { restaurantId: restaurant.id, name: categoryName, sortOrder: ci, recommend: !NOT_RECOMMENDED.has(categoryName) },
     });
     for (const [ii, item] of items.entries()) {
       const options = item.options ?? [];

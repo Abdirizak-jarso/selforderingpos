@@ -211,6 +211,7 @@ export function CustomerApp({
     }
     return (
       <Menu
+        qrToken={qrToken}
         restaurant={restaurant}
         menu={menu}
         reviews={reviews}

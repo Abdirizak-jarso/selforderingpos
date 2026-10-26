@@ -119,6 +119,8 @@ model MenuCategory {
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   name         String
   sortOrder    Int        @default(0)
+  // Items of this category can appear in the guest's "Recommended for you" pop-up (it shows the most expensive ones). Off for drinks, water and add-ons.
+  recommend    Boolean    @default(true)
   items        MenuItem[]
 }
 

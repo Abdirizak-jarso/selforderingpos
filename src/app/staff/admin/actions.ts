@@ -93,6 +93,16 @@ export async function renameCategory(_: FormState, fd: FormData): Promise<FormSt
   });
 }
 
+/** Switch a category in or out of the guest's "Recommended for you" pop-up (food in, drinks and add-ons out). */
+export async function setCategoryRecommend(id: string, on: boolean): Promise<FormState> {
+  return handle("/staff/admin/menu", async () => {
+    const { restaurantId } = await admin();
+    const c = await ownCategory(id, restaurantId);
+    await prisma.menuCategory.update({ where: { id: c.id }, data: { recommend: on } });
+    return on ? `${c.name} can be recommended.` : `${c.name} won't be recommended.`;
+  });
+}
+
 export async function moveCategory(id: string, dir: -1 | 1) {
   const { restaurantId } = await admin();
   const cats = await prisma.menuCategory.findMany({ where: { restaurantId }, orderBy: { sortOrder: "asc" } });

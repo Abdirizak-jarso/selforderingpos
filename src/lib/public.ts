@@ -199,6 +199,7 @@ async function loadTableWithMenu(qrToken: string) {
       .map((c) => ({
         id: c.id,
         name: c.name,
+        recommend: c.recommend,
         items: c.items.map((i) => ({
           id: i.id,
           name: i.name,

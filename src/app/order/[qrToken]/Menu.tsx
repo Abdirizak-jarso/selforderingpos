@@ -7,6 +7,7 @@ import { DrinkImage, Logo, Star, Wordmark } from "@/components/brand";
 import { BottomSheet } from "@/components/sheet";
 import { Icon, Spinner } from "@/components/ui";
 import { choiceSurcharge, defaultChoice, kes, optionSummary } from "@/lib/format";
+import { pickRecommendations } from "@/lib/recommend";
 import type { LocalCartLine } from "./CustomerApp";
 import { RatingLine } from "./screens";
 
@@ -46,6 +47,7 @@ function OrderHeader({ restaurant, tableNumber, onViewOrder }: { restaurant: Pub
 }
 
 export function Menu({
+  qrToken,
   restaurant,
   menu: fullMenuProp,
   reviews,
@@ -56,6 +58,7 @@ export function Menu({
   onPlaceOrder,
   onViewOrder,
 }: {
+  qrToken: string;
   restaurant: PublicRestaurant;
   menu: PublicMenu;
   reviews: GuestReviews;
@@ -68,6 +71,25 @@ export function Menu({
   onViewOrder?: () => void;
 }) {
   const [openItem, setOpenItem] = useState<PublicMenuItem | null>(null);
+  // "Recommended for you": a sheet that slides up once per visit with the most expensive dishes that can be ordered now.
+  const picks = useMemo(() => pickRecommendations(fullMenuProp), [fullMenuProp]);
+  const [showPicks, setShowPicks] = useState(false);
+  const hasPicks = picks.length > 0;
+  const emptyCart = cart.length === 0;
+  useEffect(() => {
+    if (!hasPicks || !emptyCart) return;
+    const key = `riversidecoffee:reco:${qrToken}`;
+    try {
+      if (sessionStorage.getItem(key) === "1") return;
+    } catch {}
+    const timer = setTimeout(() => {
+      setShowPicks(true);
+      try {
+        sessionStorage.setItem(key, "1");
+      } catch {}
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [qrToken, hasPicks, emptyCart]);
   const [reviewing, setReviewing] = useState(false);
   const [activeCat, setActiveCat] = useState(fullMenuProp[0]?.id);
   const [query, setQuery] = useState("");
@@ -248,6 +270,46 @@ export function Menu({
             <span className="num font-medium tracking-wide">{kes(cartTotal)}</span>
           </button>
         </div>
+      )}
+
+      {showPicks && !openItem && (
+        <BottomSheet
+          label="Recommended for you"
+          onClose={() => setShowPicks(false)}
+          footer={
+            <button className="btn btn-ghost w-full" onClick={() => setShowPicks(false)}>
+              See the full menu
+            </button>
+          }
+        >
+          <div className="px-5 pb-5 pt-2" data-testid="recommendations">
+            <p className="font-serif text-[15px] italic text-brand">Treat yourself</p>
+            <h2 className="t-h1 mt-0.5">Recommended for you</h2>
+            <p className="mt-1 text-[14px] text-ink/55">Our most indulgent dishes today.</p>
+            <ul className="mt-4 space-y-2.5">
+              {picks.map((item) => (
+                <li key={item.id}>
+                  <button
+                    className="flex w-full items-start gap-3 rounded-2xl border border-black/[0.08] bg-white p-3.5 text-left transition-colors hover:bg-brand/[0.04] active:bg-brand/[0.07]"
+                    onClick={() => {
+                      setShowPicks(false);
+                      setOpenItem(item);
+                    }}
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-serif text-[20px] font-medium leading-tight [overflow-wrap:anywhere]">{item.name}</span>
+                      {item.description && <span className="mt-1 line-clamp-2 block text-[13.5px] leading-5 text-ink/55">{item.description}</span>}
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="num text-[15px] font-medium tracking-wide">{kes(item.price)}</span>
+                      <span className="rounded-full bg-brand px-3 py-1 text-[12px] font-medium text-white">Add</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </BottomSheet>
       )}
 
       {openItem && (
