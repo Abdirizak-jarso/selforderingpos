@@ -247,14 +247,6 @@ export async function advanceOrder(orderId: string, from: OrderStatus): Promise<
     const step = TRANSITIONS[from];
     if (!step) throw new ActionError("This order is already complete.");
     const staff = await requireStaff(step.role);
-    if (from === "READY") {
-      // A takeaway ticket the customer already paid for is finished the moment it is handed over.
-      const done = await prisma.order.updateMany({
-        where: { id: orderId, status: "READY", closedAt: null, paidAt: { not: null }, table: { branchId: staff.branchId, isCounter: true } },
-        data: { status: "PAID", closedAt: new Date() },
-      });
-      if (done.count > 0) return;
-    }
     const res = await prisma.order.updateMany({
       where: { id: orderId, status: from, closedAt: null, table: { branchId: staff.branchId } },
       data: { status: step.next, ...(step.next === "PAID" ? { paidAt: new Date() } : {}) },
@@ -288,6 +280,38 @@ export async function confirmPayment(orderId: string): Promise<Result> {
   });
 }
 
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * The receipt of a walk-in ticket, which is the step right after the order is placed (there is no preparing or hand-over
+ * step). If the customer already paid, the ticket is paid and finished. Otherwise it waits for "Payment received" with the
+ * payment details on the receipt. Printing again changes nothing.
+ */
+async function walkInReceipt(tx: Tx, order: { id: string; status: OrderStatus; paidAt: Date | null; closedAt: Date | null }) {
+  if (order.closedAt || order.status === "CANCELLED") throw new ActionError("This ticket is already closed.");
+  const now = new Date();
+  if (order.paidAt || order.status === "PAID") {
+    await tx.order.update({ where: { id: order.id }, data: { status: "PAID", paidAt: order.paidAt ?? now, closedAt: now } });
+  } else if (order.status !== "AWAITING_PAYMENT") {
+    await tx.order.update({ where: { id: order.id }, data: { status: "AWAITING_PAYMENT" } });
+  }
+}
+
+/** A walk-in's "Print receipt": see walkInReceipt. Returns whether the ticket is now finished (it was already paid). */
+export async function printWalkInReceipt(orderId: string): Promise<Result & { finished?: boolean }> {
+  let finished = false;
+  const res = await run(async () => {
+    const staff = await requireStaff("WAITER");
+    await prisma.$transaction(async (tx) => {
+      const order = await tx.order.findFirst({ where: { id: orderId, table: { branchId: staff.branchId, isCounter: true } } });
+      if (!order) throw new ActionError("Walk-in ticket not found.");
+      await walkInReceipt(tx, order);
+      finished = !!order.paidAt || order.status === "PAID";
+    });
+  });
+  return res.ok ? { ...res, finished } : res;
+}
+
 /**
  * "Print receipt": the guest has paid, so every order of the table is marked PAID, closed and the table is released
  * for the next guests, all in one step (the receipt itself is printed by the page that opens after this).
@@ -300,14 +324,7 @@ export async function printAndRelease(orderId: string): Promise<Result> {
     await prisma.$transaction(async (tx) => {
       const found = await tx.order.findFirst({ where: { id: orderId, table: { branchId: staff.branchId } }, include: { table: { select: { isCounter: true } } } });
       if (!found) throw new ActionError("Order not found");
-      if (found.table.isCounter) {
-        // A takeaway ticket: it alone is paid and closed. No table is involved.
-        if (found.closedAt) throw new ActionError("This ticket is already closed.");
-        if (!["SERVED", "AWAITING_PAYMENT", "PAID"].includes(found.status)) throw new ActionError("Hand the order over before taking payment.");
-        const now = new Date();
-        await tx.order.update({ where: { id: orderId }, data: { status: "PAID", paidAt: found.paidAt ?? now, closedAt: now } });
-        return;
-      }
+      if (found.table.isCounter) return walkInReceipt(tx, found); // a walk-in is a ticket of its own, never a table
       await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${found.tableId} FOR UPDATE`;
       const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
       if (order.closedAt) throw new ActionError("This table was already released.");

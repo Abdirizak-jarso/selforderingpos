@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { db, resetDb, seedWorld, signInAs, type World } from "../helpers/db";
 import { line } from "../helpers/flow";
 import { clearSession } from "../helpers/session";
-import { advanceOrder, cancelOrder, confirmPayment, placeTakeawayOrder, markTakeawayPaid, placeWaiterOrder, printAndRelease } from "@/app/staff/actions";
+import { advanceOrder, cancelOrder, confirmPayment, placeTakeawayOrder, markTakeawayPaid, placeWaiterOrder, printAndRelease, printWalkInReceipt } from "@/app/staff/actions";
 import { joinTable, placeOrder } from "@/app/order/[qrToken]/actions";
 import { getTableWithMenu } from "@/lib/public";
 
@@ -43,53 +43,53 @@ describe("takeaway tickets (walk-ins at the counter, like a till)", () => {
     expect(await db.order.count()).toBe(1);
   });
 
-  it("unpaid: prepare, ready, hand over, then take payment — only this ticket closes", async () => {
+  it("the receipt is the next step: unpaid, printing waits for 'payment received', which closes only that ticket", async () => {
     const a = await ticket();
     const b = await ticket([line(w.menu.espresso.id, 1)]);
-    for (const from of ["PLACED", "PREPARING", "READY"] as const) expect((await advanceOrder(a, from)).ok).toBe(true);
-    expect((await db.order.findUniqueOrThrow({ where: { id: a } })).status).toBe("SERVED"); // handed over, not yet paid
+    expect(await printWalkInReceipt(a)).toMatchObject({ ok: true, finished: false });
+    expect(await db.order.findUniqueOrThrow({ where: { id: a } })).toMatchObject({ status: "AWAITING_PAYMENT", closedAt: null, paidAt: null });
+    expect(await printWalkInReceipt(a)).toMatchObject({ ok: true, finished: false }); // printing again changes nothing
+    expect((await db.order.findUniqueOrThrow({ where: { id: a } })).status).toBe("AWAITING_PAYMENT");
     expect((await confirmPayment(a)).ok).toBe(true);
     const done = await db.order.findUniqueOrThrow({ where: { id: a } });
-    expect(done).toMatchObject({ status: "PAID" });
+    expect(done.status).toBe("PAID");
     expect(done.paidAt).not.toBeNull();
     expect(done.closedAt).not.toBeNull();
     expect(await db.order.findUniqueOrThrow({ where: { id: b } })).toMatchObject({ status: "PLACED", closedAt: null, paidAt: null }); // the other customer is untouched
   });
 
-  it("paid at the counter: handing it over finishes it", async () => {
+  it("paid at the counter: printing the receipt finishes the ticket straight away", async () => {
     const id = await ticket(undefined, { paid: true });
     expect((await db.order.findUniqueOrThrow({ where: { id } })).paidAt).not.toBeNull();
-    for (const from of ["PLACED", "PREPARING", "READY"] as const) expect((await advanceOrder(id, from)).ok).toBe(true);
+    expect(await printWalkInReceipt(id)).toMatchObject({ ok: true, finished: true });
     const o = await db.order.findUniqueOrThrow({ where: { id } });
     expect(o.status).toBe("PAID");
     expect(o.closedAt).not.toBeNull();
+    expect((await printWalkInReceipt(id)).ok).toBe(false); // already closed
   });
 
-  it("marking a ticket paid before hand-over works once, only for takeaway tickets, and not after it is handed over", async () => {
+  it("marking it paid first, then printing, also finishes it; the walk-in receipt is for walk-ins only", async () => {
+    const id = await ticket();
+    expect((await markTakeawayPaid(id)).ok).toBe(true);
+    expect(await printWalkInReceipt(id)).toMatchObject({ ok: true, finished: true });
+    await placeWaiterOrder(w.tables[0].id, [line(w.menu.espresso.id)]);
+    const tableOrder = await db.order.findFirstOrThrow({ where: { table: { number: 1 } } });
+    expect((await printWalkInReceipt(tableOrder.id)).ok).toBe(false); // a table order has its own receipt step
+    expect((await printWalkInReceipt("nope")).ok).toBe(false);
+    clearSession();
+    expect((await printWalkInReceipt(id)).ok).toBe(false);
+  });
+
+  it("marking a ticket paid works once, only for walk-in tickets, and not after the receipt was printed unpaid", async () => {
     const a = await ticket();
     expect((await markTakeawayPaid(a)).ok).toBe(true);
-    expect((await db.order.findUniqueOrThrow({ where: { id: a } })).paidAt).not.toBeNull();
     expect((await markTakeawayPaid(a)).ok).toBe(false); // already paid
     await placeWaiterOrder(w.tables[0].id, [line(w.menu.espresso.id)]);
     const tableOrder = await db.order.findFirstOrThrow({ where: { table: { number: 1 } } });
     expect((await markTakeawayPaid(tableOrder.id)).ok).toBe(false); // table orders use confirm-payment
     const b = await ticket();
-    for (const from of ["PLACED", "PREPARING", "READY"] as const) await advanceOrder(b, from);
-    expect((await markTakeawayPaid(b)).ok).toBe(false); // handed over: take payment instead
-    clearSession();
-    expect((await markTakeawayPaid(a)).ok).toBe(false);
-  });
-
-  it("'print receipt' pays and closes just that ticket (and not before it is handed over)", async () => {
-    const a = await ticket();
-    const b = await ticket();
-    expect((await printAndRelease(a)).ok).toBe(false); // still PLACED
-    for (const from of ["PLACED", "PREPARING", "READY"] as const) await advanceOrder(a, from);
-    expect((await printAndRelease(a)).ok).toBe(true);
-    expect((await printAndRelease(a)).ok).toBe(false); // not twice
-    expect(await db.order.findUniqueOrThrow({ where: { id: a } })).toMatchObject({ status: "PAID" });
-    expect((await db.order.findUniqueOrThrow({ where: { id: b } })).closedAt).toBeNull();
-    expect((await db.table.findFirstOrThrow({ where: { isCounter: true } })).status).toBe("AVAILABLE");
+    await printWalkInReceipt(b);
+    expect((await markTakeawayPaid(b)).ok).toBe(false); // receipt printed: take payment instead
   });
 
   it("settling a table does not touch open takeaway tickets, and cancelling a ticket is its own thing", async () => {

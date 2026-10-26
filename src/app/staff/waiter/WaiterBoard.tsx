@@ -14,7 +14,7 @@ import { Icon } from "@/components/ui";
 import { BoardSkeleton } from "@/components/skeleton";
 import { NewOrder } from "./NewOrder";
 import { StockBar } from "./StockBar";
-import { advanceOrder, cancelOrder, claimTable, clearTable, confirmPayment, markTakeawayPaid, printAndRelease } from "../actions";
+import { advanceOrder, cancelOrder, claimTable, clearTable, confirmPayment, markTakeawayPaid, printAndRelease, printWalkInReceipt } from "../actions";
 
 type WaiterOrder = {
   id: string;
@@ -390,13 +390,12 @@ function TableCard({ table: t, fresh = false, onChange, onError }: { table: Wait
   );
 }
 
-/** One walk-in customer: prepare, hand over, take payment. Each ticket is on its own, so nothing here affects a table or another customer. */
+/** One walk-in customer: print the receipt, take payment. Each ticket is on its own, so nothing here affects a table or another customer. */
 function TakeawayCard({ order: o, onChange, onError }: { order: WaiterOrder; onChange: () => void; onError: (m: string) => void }) {
   const router = useRouter();
   const common = { onDone: onChange, onError };
   const count = o.items.reduce((sum, i) => sum + i.quantity, 0);
-  const strip = o.status === "READY" ? "bg-green-600" : o.status === "SERVED" ? "bg-brand" : "bg-brand/40";
-  const unpaidBeforeHandover = !o.paid && (o.status === "PLACED" || o.status === "PREPARING" || o.status === "READY");
+  const strip = o.status === "AWAITING_PAYMENT" ? "bg-brand" : "bg-brand/40";
 
   return (
     <article data-testid="takeaway-ticket" className="card relative flex flex-col overflow-hidden p-4 pl-5">
@@ -407,7 +406,7 @@ function TakeawayCard({ order: o, onChange, onError }: { order: WaiterOrder; onC
           <p className="truncate text-xl font-semibold leading-tight">{o.customerName || `#${o.id.slice(-4).toUpperCase()}`}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
-          <span className={`badge ${o.status === "READY" ? "!bg-green-600/10 !text-green-800" : "badge-soft"}`}>{STATUS_LABEL[o.status]}</span>
+          <span className="badge badge-soft">{o.status === "AWAITING_PAYMENT" ? "Receipt printed" : "New"}</span>
           <span className={`badge ${o.paid ? "!bg-green-600/10 !text-green-800" : ""}`}>{o.paid ? "Paid" : "Not paid"}</span>
         </div>
       </div>
@@ -430,45 +429,35 @@ function TakeawayCard({ order: o, onChange, onError }: { order: WaiterOrder; onC
       </p>
 
       <div className="mt-auto flex flex-col gap-2 pt-4">
-        {o.status === "PLACED" && (
-          <ActionButton className="btn-primary w-full" action={() => advanceOrder(o.id, "PLACED")} {...common}>
-            Start preparing
-          </ActionButton>
-        )}
-        {o.status === "PREPARING" && (
-          <ActionButton className="btn-primary w-full" action={() => advanceOrder(o.id, "PREPARING")} {...common}>
-            Mark ready
-          </ActionButton>
-        )}
-        {o.status === "READY" && (
-          <ActionButton className="btn-primary w-full" action={() => advanceOrder(o.id, "READY")} {...common}>
-            {o.paid ? "Hand over — done" : "Hand over"}
-          </ActionButton>
-        )}
-        {(o.status === "SERVED" || o.status === "AWAITING_PAYMENT") && (
-          // Handed over but not paid: one step that takes payment, closes the ticket and opens the receipt to print.
+        {/* A walk-in has no preparing steps: the order is received, so the next step is its receipt. */}
+        {o.status === "AWAITING_PAYMENT" ? (
+          <>
+            <ActionButton className="btn w-full bg-green-600 text-white hover:brightness-95" confirm="Tap again: payment received" action={() => confirmPayment(o.id)} {...common}>
+              <Icon as={Check} size={18} /> Payment received
+            </ActionButton>
+            <Link href={`/staff/receipt/${o.id}?print=1`} className="btn-ghost btn-sm w-full text-center">
+              Print receipt again
+            </Link>
+          </>
+        ) : (
           <ActionButton
-            className="btn w-full bg-green-600 text-white hover:brightness-95"
-            confirm="Tap again: payment received"
+            className="btn-primary w-full"
             action={async () => {
-              const res = await printAndRelease(o.id);
+              const res = await printWalkInReceipt(o.id);
               if (res.ok) router.push(`/staff/receipt/${o.id}?print=1`);
               return res;
             }}
             {...common}
           >
-            <Icon as={Check} size={18} /> Payment received & print receipt
+            Print receipt
           </ActionButton>
         )}
         <div className="flex items-center gap-2">
-          {unpaidBeforeHandover && (
+          {!o.paid && o.status !== "AWAITING_PAYMENT" && (
             <ActionButton className="btn btn-sm min-w-0 flex-1 bg-green-600 text-white hover:brightness-95" confirm="Tap again: payment received" action={() => markTakeawayPaid(o.id)} {...common}>
               <Icon as={Check} size={16} /> Mark as paid
             </ActionButton>
           )}
-          <Link href={`/staff/receipt/${o.id}`} className="btn-ghost btn-sm min-w-0 flex-1 text-center">
-            Receipt
-          </Link>
           <MoreMenu>
             <ActionButton className="btn-ghost btn-sm w-full justify-start !text-red-700" confirm="Tap again to cancel ticket" action={() => cancelOrder(o.id)} {...common}>
               Cancel ticket

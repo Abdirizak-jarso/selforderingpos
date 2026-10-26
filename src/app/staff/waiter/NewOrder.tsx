@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Minus, Plus, Search, ShoppingBag, X } from "lucide-react";
 import { choiceSurcharge, defaultChoice, kes } from "@/lib/format";
 import { BottomSheet } from "@/components/sheet";
 import { Icon, Spinner } from "@/components/ui";
-import { placeTakeawayOrder } from "../actions";
+import { placeTakeawayOrder, printWalkInReceipt } from "../actions";
 
 type Stock = { option: string | null; counts: Record<string, number> };
 type MenuItem = { id: string; name: string; price: number; stock: Stock | null; options: { name: string; choices: string[] }[] };
@@ -24,9 +25,11 @@ const priceWith = (item: MenuItem, selected: Record<string, string>) => item.pri
 
 /**
  * The waiter's walk-in screen, like a till: tap the items, optionally add a name to call out and whether they have paid,
- * and place the order. There is no table to choose: a walk-in is a ticket of its own on the board.
+ * and place the order. There is no table to choose: a walk-in is a ticket of its own on the board, and there is no
+ * preparing step. Placing the order goes straight to its receipt, ready to print.
  */
 export function NewOrder({ onClose, onPlaced }: { onClose: () => void; onPlaced: (message: string) => void }) {
+  const router = useRouter();
   const [customerName, setCustomerName] = useState("");
   const [paid, setPaid] = useState(false); // the customer already paid at the counter
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -99,7 +102,13 @@ export function NewOrder({ onClose, onPlaced }: { onClose: () => void; onPlaced:
         setShort(!!res.stock);
         return setError(res.error);
       }
-      onPlaced("Walk-in order placed");
+      // Straight to the receipt: the order is received, so the next step is printing it.
+      const printed = res.orderId ? await printWalkInReceipt(res.orderId) : null;
+      if (printed?.ok && res.orderId) {
+        router.push(`/staff/receipt/${res.orderId}?print=1`);
+        return;
+      }
+      onPlaced("Walk-in order placed. Print its receipt from the board.");
       onClose();
     });
   };
@@ -246,7 +255,7 @@ export function NewOrder({ onClose, onPlaced }: { onClose: () => void; onPlaced:
                 </button>
               )}
               <button className="btn-primary w-full" disabled={pending || count === 0} onClick={() => place()}>
-                {pending ? <Spinner /> : `Place order · ${kes(total)}`}
+                {pending ? <Spinner /> : `Place order & print receipt · ${kes(total)}`}
               </button>
             </div>
           }
